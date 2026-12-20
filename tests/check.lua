@@ -1,0 +1,2 @@
+local root = os.getenv("SWICUI_DIR") or "../SwicUI"
+dofile(root.."/tests/coverage.lua")("NeedForGreed",{"tests/rolls.lua","tests/overlap.lua","tests/panel.lua"})

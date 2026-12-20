@@ -1,0 +1,58 @@
+local root = os.getenv("SWICUI_DIR") or "../SwicUI"
+local wow = dofile(root.."/tests/wow.lua")
+local F = getmetatable(UIParent).__index
+local sim = {wow=wow, clock=1797794000, drops={}, links={}, zone="The Deadmines", secret={}}
+local listeners, timers
+function F:RegisterEvent(name) listeners[name]=self end
+function sim.fire(name,...)
+    assert(listeners[name],name):Fire("OnEvent",name,...)
+end
+function sim.flush()
+    local batch = timers
+    timers = {}
+    for _,fn in ipairs(batch) do fn() end
+end
+C_Timer = {}
+function C_Timer.After(t,fn) timers[#timers+1]=fn end
+C_Item = {}
+function C_Item.GetItemIconByID(id) return sim.texture end
+function time() return sim.clock end
+date = os.date
+function GetNormalizedRealmName() return "Forever" end
+function UnitGUID() return sim.owner or "Player-01" end
+function UnitName() return "Iris" end
+function UnitClass() return "Hunter", sim.class or "HUNTER" end
+function GetInstanceInfo() return sim.zone,sim.kind or "party" end
+function GetRealZoneText() return "Westfall" end
+function issecretvalue(v) return v==sim.secret end
+function GetLootRollItemLink(id) return sim.links[id] end
+function IsModifiedClick() return sim.shift end
+function HandleModifiedItemClick(link) sim.linked=link end
+Enum = {EncounterLootDropRollState={NeedMainSpec=0,NeedOffSpec=1,Transmog=2,Greed=3,NoRoll=4,Pass=5}}
+C_LootHistory = {}
+function C_LootHistory.GetInfoForEncounter() return {encounterName="Edwin VanCleef"} end
+function C_LootHistory.GetLootHistoryTime() return sim.clock-1797793000 end
+function C_LootHistory.GetSortedInfoForDrop(_,key) return sim.drops[key] end
+function C_LootHistory.GetSortedDropsForEncounter() return sim.drops end
+YOU="You"
+LOOT_ROLL_NEED="%s has selected Need for: %s"
+LOOT_ROLL_NEED_SELF="You have selected Need for: %s"
+LOOT_ROLL_GREED="%s has selected Greed for: %s"
+LOOT_ROLL_PASSED="%s passed on: %s"
+LOOT_ROLL_PASSED_SELF="You passed on: %s"
+LOOT_ROLL_PASSED_AUTO="%s automatically passed on: %s because he cannot loot that item."
+LOOT_ROLL_ROLLED_NEED="Need Roll - %d for %s by %s"
+LOOT_ROLL_ROLLED_GREED="Greed Roll - %d for %s by %s"
+LOOT_ROLL_WON="%s won: %s"
+LOOT_ROLL_YOU_WON="You won: %s"
+LOOT_ROLL_WON_NO_SPAM_GREED="%s won with Greed (%d): %s"
+LOOT_ROLL_ALL_PASSED="Everyone passed on: %s"
+function sim.load()
+    wow.reset()
+    listeners,timers,SlashCmdList={},{},{}
+    wow.loadAddon(root.."/SwicUI","SwicUI")
+    sim.G=wow.loadAddon("NeedForGreed","NeedForGreed")
+    sim.fire("PLAYER_LOGIN")
+end
+sim.load()
+return sim

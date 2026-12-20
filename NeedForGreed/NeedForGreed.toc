@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Need for Greed
+## Notes: A searchable journal of group loot, rolls and winners. /nfg
+## Author: maciekish
+## Version: 0.1.0
+## Dependencies: SwicUI
+## SavedVariables: NeedForGreedDB
+## SavedVariablesPerCharacter: NeedForGreedPrefs
+## IconTexture: Interface\AddOns\NeedForGreed\Dice
+
+Chat.lua
+Capture.lua
+Journal.lua
+Settings.lua
+Panel.lua
