@@ -7,6 +7,8 @@ local db, realm, panel, settings, c
 local view, page, selected, person, returnPage = "Ledger", 1
 local nav, search, prompt, clear, back, nextPage, prevPage, count, measure
 local me, favorites, editing
+local winGold = {1,.82,0}
+local bold = UI.media.."Faces\\caudex.ttf"
 local journalBar, manage, picker, filter, hint
 local draw, results
 local position, target, limit, totalItems = 0, 0, 0, 0
@@ -48,20 +50,40 @@ local function info(d)
         (d.boss and d.boss ~= d.place and "\n"..d.boss or "")
 end
 
+local function winnerColor(d)
+    if d.winner==me then return winGold end
+    local token = d.players[d.winner].class or G.classOf(d.winner)
+    local color = RAID_CLASS_COLORS[token]
+    return color and {color.r,color.g,color.b} or c.white
+end
+
+local function wonBy(d)
+    return d.winner==me and "You won" or "Won by "..d.winner
+end
+
 local function itemRow(d,index)
     local label, id = G.item(d)
     local winner = d.winner
     local summary = d.allPassed and "All passed" or "Unresolved"
-    if winner then summary = short(winner) end
+    local color, personal = c.dim, winner==me
+    if winner then
+        summary = personal and "Won" or short(winner)
+        color = winnerColor(d)
+    end
     local tip = info(d)
-    if winner then tip = tip.."\nWon by "..winner.."  ·  "..choice(d.players[winner]) end
+    if winner then tip = tip.."\n"..wonBy(d).."  ·  "..choice(d.players[winner]) end
     local line = date("%Y-%m-%d",d.at).."  ·  "..d.place
     if view == "Wins" and winner then
         line = choice(d.players[winner]).."  ·  "..line
     end
     if person then
         summary = G.outcome(d,person)
-        if summary == "Lost" then summary = short(winner) end
+        if summary == "Lost" then
+            summary = personal and "You" or short(winner)
+            personal = false
+        elseif summary ~= "Won" then
+            personal, color = false, c.dim
+        end
         line = choice(d.players[person]).."  ·  "..line
     end
     if selected then line = date("%Y-%m-%d  %H:%M",d.at).."  ·  "..d.place end
@@ -72,25 +94,28 @@ local function itemRow(d,index)
     local room = m.width-m.padding-m.rowText-reserved-12
     return {key="drop"..index, drop=d, label=label, name=fit(label,room,"name"),
         detail=fit(line,room,"detail"), value=value,
-        color=(person and person == winner or not person and winner) and c.mint or c.dim,
+        color=color, personal=personal, iconTip=label,
         texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
         tip=tip.."\n"..(selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link")}
 end
 
 local function rolls(d)
     local rows = {itemRow(d,0)}
+    local color = d.winner and winnerColor(d)
     for i,name in ipairs(G.order(d)) do
         local p = d.players[name]
         local outcome = G.outcome(d,name)
         local won, pass = outcome == "Won", outcome == "Passed"
         local value, result = outcome, outcome
         if outcome == "Lost" then
-            value = fit(short(d.winner),panel.theme.metrics.valueWidth-5,"value")
-            result = "Won by "..d.winner
+            value = fit(d.winner==me and "You" or short(d.winner),panel.theme.metrics.valueWidth-5,"value")
+            result = wonBy(d)
         end
-        rows[#rows+1] = {key="roll"..i, label=name, name=fit(short(name),200,"name"),
+        local title = name==me and "You" or short(name)
+        rows[#rows+1] = {key="roll"..i, label=name==me and "You" or name, name=fit(title,200,"name"),
+            personal=won and name==me, winnerName=won and color,
             detail=choice(p), value=value, muted=pass, icon=won and "C" or pass and "" or "I",
-            color=won and c.mint or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d)}
+            color=(won or outcome=="Lost") and color or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d)}
     end
     return rows
 end
@@ -316,6 +341,35 @@ local function controls(top)
     count = u.label(panel.foot,102,0,W-204,38,"footer",c.dim,"CENTER")
 end
 
+local function showItem(data,button)
+    if not data or not data.drop then return end
+    GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink(data.drop.link)
+    GameTooltip:Show()
+end
+
+local function hoverItem(button)
+    showItem(button:GetParent().data,button)
+end
+
+-- Only customize this window's pooled SwicUI rows. Restore the regular
+-- face before the next layout measures a different winner in that slot.
+local highlighted = {}
+local function dressRows()
+    for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
+        local data = r.data
+        if data and r.value and r:IsShown() then
+            if data.drop then r.iconButton:SetScript("OnEnter",hoverItem) end
+            if data.winnerName then r.name:SetTextColor(unpack(data.winnerName)) end
+            if data.personal then
+                highlighted[r.value] = {r.value:GetFont()}
+                local size = PixelUtil.GetNearestPixelSize(14,r:GetEffectiveScale(),1)
+                r.value:SetFont(bold,size,"")
+            end
+        end
+    end
+end
+
 draw = function(reuse)
     local mode = person and "Ledger" or view
     local lifetime = mode == "Lifetime" and not editing
@@ -378,8 +432,13 @@ draw = function(reuse)
         or "Your first group roll will appear here."
     if editing then empty = query=="" and "No other players recorded yet." or "No matching players." end
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
+    for label,font in pairs(highlighted) do
+        if label:GetFont()==bold then label:SetFont(unpack(font)) end
+        highlighted[label] = nil
+    end
     panel:Render(groups, {start=top+(nav:IsShown() and 80 or 36),
         compact=lifetime or not not selected, flat=not lifetime, wholeRows=true, empty=empty})
+    if items() or selected then dressRows() end
     if items() then
         local height = visible*panel.theme.metrics.rowHeight
         local extra = panel.viewport:GetHeight()-height
@@ -434,7 +493,7 @@ function G.login(history,home)
         prefs.theme = prefs.theme and prefs.theme:match(":art$") and UI.variants[class].id or class
     end
     local opts = {id="NeedForGreed", title="Need for Greed", tabs={"Ledger","Settings"},
-        standalone=true, logo=logo, icon=icon, open=open, select=open, redraw=draw, click=click,
+        standalone=true, logo=logo, icon=icon, open=open, select=open, redraw=draw, click=click, iconClick=showItem,
         minimapTip="Left-click: journal. Right-click: settings."}
     panel = UI.new(opts,prefs)
     c = panel.theme.colors

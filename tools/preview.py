@@ -33,11 +33,11 @@ local items = {'Emberstone Staff','Smite’s Mighty Hammer','Cookie’s Stirring
 local drops = {}
 for i,title in ipairs(items) do
     local d={at=1797794000-300*i,place='The Deadmines',players={},link='|Hitem:'..(5100+i)..'|h['..title..']|h'}
-    local winner = i%5+1
+    local winner = i==2 and 1 or i%5+1
     local winType = i%3==0 and 'Greed' or 'Need'
     for j,name in ipairs(names) do
         local choice=j==winner and winType or (j+i)%3==0 and 'Pass' or winType=='Need' and j%2==0 and 'Need' or 'Greed'
-        d.players[name..'-Forever']={choice=choice,roll=choice~='Pass' and (winner==j and 95 or (j*12+i)%85) or nil}
+        d.players[name..'-Forever']={class=({'HUNTER','MAGE','DRUID','ROGUE','WARRIOR'})[j],choice=choice,roll=choice~='Pass' and (winner==j and 95 or (j*12+i)%85) or nil}
     end
     d.winner=names[winner]..'-Forever'
     table.insert(drops,1,d)

@@ -3,6 +3,23 @@ local wow = dofile(root.."/tests/wow.lua")
 local F = getmetatable(UIParent).__index
 local sim = {wow=wow, clock=1797794000, drops={}, links={}, zone="The Deadmines", secret={}}
 local listeners, timers
+function F:GetScrollChild() return self.child end
+function F:GetChildren()
+    local list = {}
+    for _,frame in ipairs(wow.frames) do
+        if frame.parent==self and frame.kind~="FontString" and frame.kind~="Texture" then
+            list[#list+1]=frame
+        end
+    end
+    return unpack(list)
+end
+function F:SetHyperlink(link) self.hyperlink = link end
+function GetNumGroupMembers() return 0 end
+function IsInRaid() return false end
+RAID_CLASS_COLORS = {
+    MAGE={r=.25,g=.78,b=.92}, DRUID={r=1,g=.49,b=.04}, WARRIOR={r=.78,g=.61,b=.43},
+    PRIEST={r=1,g=1,b=1}, HUNTER={r=.67,g=.83,b=.45}, ROGUE={r=1,g=.96,b=.41}
+}
 function F:RegisterEvent(name) listeners[name]=self end
 function sim.fire(name,...)
     assert(listeners[name],name):Fire("OnEvent",name,...)

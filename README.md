@@ -6,7 +6,9 @@ registered only when free. Right-click the die or click the gear for Settings.
 
 * **Ledger** — each observed group roll, newest first. Click an item for
   participant choices, actual rolls when reported, winner, losses and passes.
-  Hover for the full date/time, zone, encounter when provided and item ID.
+  Hover the icon for WoW's item tooltip, or the rest of the row for the
+  date/time, zone, encounter when provided and item ID. Your wins say
+  **Won** in gold. Other winners use their class color when known.
   Shift-click an item to insert its link into an open chat edit box.
   Ledger and Wins show up to three items at once. Use the wheel to scroll
   smoothly through the latest ten, or the footer buttons to jump three at

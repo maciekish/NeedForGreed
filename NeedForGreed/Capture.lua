@@ -1,6 +1,7 @@
 local _, G = ...
 local api = C_LootHistory
 local db, owner, realm
+local classes = {}
 local active, native, observed = {}, {}, {}
 local function known(v)
     if not (issecretvalue and issecretvalue(v)) then return v end
@@ -11,6 +12,23 @@ local function fullName(name)
     local character,home = name:match("^([^-]+)%-(.*)$")
     if home then return character.."-"..home:gsub("%s","") end
     return name.."-"..realm
+end
+
+-- Older journals have no class. Reuse a class observed for this exact
+-- name and realm, or look up a current party/raid member without guessing.
+function G.classOf(name)
+    if classes[name] then return classes[name] end
+    local prefix = IsInRaid() and "raid" or "party"
+    for i=1,GetNumGroupMembers() do
+        local unit = prefix..i
+        local who,home = UnitName(unit)
+        who,home = known(who),known(home)
+        if who and fullName(home and home~="" and who.."-"..home or who)==name then
+            local class = known(select(2,UnitClass(unit)))
+            if class and RAID_CLASS_COLORS[class] then classes[name] = class end
+            return classes[name]
+        end
+    end
 end
 
 local function location()
@@ -162,10 +180,13 @@ local function selectDrop(link, field, at, event, place, key)
     return best, copies > 1
 end
 
-local function updatePlayer(d, name, choice, roll, authoritative)
+local function updatePlayer(d, name, choice, roll, authoritative, class)
     if not name then return end
     local p = d.players[name] or {}
     d.players[name] = p
+    if class and RAID_CLASS_COLORS[class] then
+        p.class, classes[name] = class, class
+    end
     if choice and (authoritative or not p.choice) then p.choice = choice end
     if roll and roll > 0 and (authoritative or not p.roll) then p.roll = roll end
 end
@@ -178,7 +199,7 @@ local function chat(text)
     if not d then return end
     if d.hasRoster and (overlap or d.closedAt) then return end
     d.chatID = e.history or d.chatID
-    updatePlayer(d, e.name, e.choice, e.roll)
+    updatePlayer(d, e.name, e.choice, e.roll, false, e.name and G.classOf(e.name))
     if not d.winner and not d.allPassed then
         if e.action == "win" then d.winner = e.name
         elseif e.action == "all" then d.allPassed = true end
@@ -197,7 +218,7 @@ local function participant(d, p)
     if not p then return end
     local name = fullName(known(p.playerName))
     if known(p.isSelf) then name = fullName(UnitName("player")) end
-    updatePlayer(d, name, choices[known(p.state)], known(p.roll), true)
+    updatePlayer(d, name, choices[known(p.state)], known(p.roll), true, known(p.playerClass))
     return name
 end
 
@@ -291,6 +312,9 @@ events:SetScript("OnEvent",function(self,event,a,b)
         -- different character's open roll consume this character's events.
         local cutoff = time()-240
         for _, d in ipairs(db) do
+            for name,p in pairs(d.players) do
+                if p.class then classes[name] = p.class end
+            end
             if d.owner == owner and d.at >= cutoff then
                 active[#active+1] = d
                 if d.stamp then native[d.stamp] = d end
