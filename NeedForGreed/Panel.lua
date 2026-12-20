@@ -2,12 +2,14 @@ local _, G = ...
 local UI = SwicUI
 local icon = "Interface\\AddOns\\NeedForGreed\\Dice"
 local views, size = {"Ledger","Wins","Players","Lifetime"}, 30
+local visible, recent = 3, 10
 local db, realm, panel, settings, c
 local view, page, selected, person, returnPage = "Ledger", 1
 local nav, search, prompt, clear, back, nextPage, prevPage, count, measure
 local me, favorites, editing
 local journalBar, manage, picker, filter, hint
-local draw
+local draw, results
+local position, target, limit, totalItems = 0, 0, 0, 0
 
 local function logo(parent,x,y,n)
     local badge = parent:CreateTexture(nil,"ARTWORK")
@@ -143,7 +145,14 @@ local function favoriteRow(name)
         tip=full and "Remove a favorite to free a slot." or pinned and "Remove from Lifetime." or "Add to Lifetime."}
 end
 
-local function reset()
+local function stopWheel(keep)
+    panel.body:SetScript("OnUpdate",nil)
+    if not keep then position = 0 end
+    target = position
+end
+
+local function reset(keep)
+    stopWheel(keep)
     panel:ResetScroll()
     search:ClearFocus()
     filter:ClearFocus()
@@ -165,7 +174,7 @@ local function click(row)
         if IsModifiedClick("CHATLINK") then
             HandleModifiedItemClick(row.drop.link)
         elseif not selected then
-            reset()
+            reset(true)
             selected = row.drop
             draw()
         end
@@ -177,21 +186,65 @@ local function click(row)
 end
 
 local function goBack()
-    reset()
+    reset(selected)
     if selected then selected = nil
     elseif person then person, page = nil, returnPage end
     draw()
 end
 
+local function items()
+    return not selected and (person or view=="Ledger" or view=="Wins")
+end
+
+-- Recycle one clipped row as we cross each edge. Keep the final three
+-- rows bound even on a short screen so resizing cannot strand the last.
+local function base()
+    return math.min(math.floor(position),math.max(0,totalItems-visible))
+end
+
+local function offset()
+    panel.viewport:SetVerticalScroll((position-base())*panel.theme.metrics.rowHeight)
+    if limit>0 then
+        local span = math.ceil(totalItems-limit)
+        local first = math.min(totalItems-span,math.floor(position+.5))+1
+        count:SetText(first.."–"..(first+span-1).." of "..totalItems)
+        prevPage:SetShown(position>0)
+        nextPage:SetShown(position<limit)
+    end
+end
+
 local function changePage(button)
-    reset()
-    page = page+button.delta
+    reset(true)
+    if items() then
+        position = math.max(0,math.min(limit,position+button.delta*visible))
+        target = position
+    else
+        page = page+button.delta
+    end
     draw()
 end
 
 local function controls(top)
     local u, m = panel.ui, panel.theme.metrics
     local body, W = panel.body, m.width
+    local scroll = panel:GetScript("OnMouseWheel")
+    -- Fractional deltas, frame-rate-independent easing and immediate
+    -- reversal. The body clock leaves SwicUI's window slide independent.
+    local function step(_,dt)
+        local old = base()
+        position = target+(position-target)*math.exp(-22*dt)
+        if math.abs(target-position)<.003 then
+            position = target
+            body:SetScript("OnUpdate",nil)
+        end
+        if old~=base() then draw(true) else offset() end
+    end
+    panel:SetScript("OnMouseWheel",function(self,delta)
+        if not items() then return scroll(self,delta) end
+        if (target-position)*delta>0 then target = position end
+        target = math.max(0,math.min(limit,target-delta*.6))
+        if position~=target then body:SetScript("OnUpdate",step) end
+    end)
     measure = body:CreateFontString(nil,"OVERLAY","GameFontNormal")
     measure:Hide()
     nav = u.place(CreateFrame("Frame",nil,body),0,top,W,80)
@@ -216,8 +269,9 @@ local function controls(top)
     local help = u.button(bar,W-44,8,30,30)
     u.symbol(help,"I",3,3,24,24,"status",c.gold)
     help.title = "Search this journal"
-    help.tip = "Combine words: Iris need lost\nItem name or #ID, player, dungeon, boss, date\nRange: from:2026-12-01 to:2026-12-20\nWins searches winners. Players shows rates for matching rolls."
+    help.tip = "Scroll the latest 10. Search all recorded rolls.\nCombine words: Iris need lost\nItem name or #ID, player, dungeon, boss, date\nRange: from:2026-12-01 to:2026-12-20\nWins searches winners. Players shows rates for matching rolls."
     search:SetScript("OnTextChanged",function()
+        stopWheel()
         page = 1
         panel:ResetScroll()
         if panel:IsShown() then draw() end
@@ -247,6 +301,7 @@ local function controls(top)
     local done = u.button(picker,W-78,8,68,30,togglePicker)
     u.label(done,0,0,68,30,"tab",c.gold,"CENTER","Done")
     panel:HookScript("OnHide",function()
+        stopWheel()
         filter:ClearFocus()
         search:ClearFocus()
         search:SetText("")
@@ -261,22 +316,33 @@ local function controls(top)
     count = u.label(panel.foot,102,0,W-204,38,"footer",c.dim,"CENTER")
 end
 
-draw = function()
+draw = function(reuse)
     local mode = person and "Ledger" or view
     local lifetime = mode == "Lifetime" and not editing
     local query = editing and filter:GetText() or search:GetText()
     local rows, total, pages = {}, 0, 1
+    local before = panel:IsShown() and panel:GetHeight()
     if lifetime then
         total = 1+#favorites
     elseif selected then
         rows = rolls(selected)
         total = #rows-1
     else
-        local result = editing and G.candidates(db,me,favorites,query) or G.query(db,mode,query,person)
+        local result = reuse==true and results or editing and G.candidates(db,me,favorites,query)
+            or G.query(db,mode,query,person)
         total = #result
-        pages = math.max(1,math.ceil(total/size))
-        page = math.max(1,math.min(pages,page))
-        for i=(page-1)*size+1,math.min(total,page*size) do
+        local first, last
+        if items() then
+            if query=="" then total = math.min(total,recent) end
+            results, totalItems = result, total
+            first = base()+1
+            last = math.min(total,first+visible)
+        else
+            pages = math.max(1,math.ceil(total/size))
+            page = math.max(1,math.min(pages,page))
+            first, last = (page-1)*size+1, math.min(total,page*size)
+        end
+        for i=first,last do
             if editing then rows[#rows+1] = favoriteRow(result[i])
             elseif mode == "Players" then rows[#rows+1] = stats(result[i])
             else rows[#rows+1] = itemRow(result[i],i) end
@@ -314,6 +380,24 @@ draw = function()
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
     panel:Render(groups, {start=top+(nav:IsShown() and 80 or 36),
         compact=lifetime or not not selected, flat=not lifetime, wholeRows=true, empty=empty})
+    if items() then
+        local height = visible*panel.theme.metrics.rowHeight
+        local extra = panel.viewport:GetHeight()-height
+        if extra>0 then
+            panel.viewport:SetHeight(height)
+            panel:SetHeight(panel:GetHeight()-extra)
+        end
+        limit = math.max(0,total-panel.viewport:GetHeight()/panel.theme.metrics.rowHeight)
+        position, target = math.min(limit,position), math.min(limit,target)
+        offset()
+    end
+    local after = panel:GetHeight()
+    if before and before~=after then
+        -- Slide from the actual on-screen height even during rapid edits.
+        -- Let the viewport follow the footer when there is room for it.
+        local chrome = after-panel.viewport:GetHeight()
+        panel:Slide(before,after,before>chrome and before<after and {} or nil)
+    end
 end
 
 local queued
@@ -356,6 +440,14 @@ function G.login(history,home)
     c = panel.theme.colors
     controls(panel:Layout(1,false))
     settings = G.settings(prefs,panel,opts,class)
+    -- SwicUI registers floating windows by default. Opt out only our two
+    -- frames; Escape still belongs to focused edit boxes and the game.
+    for i=#UISpecialFrames,1,-1 do
+        local key = UISpecialFrames[i]
+        if key=="NeedForGreedPanel" or key=="NeedForGreedSettingsPanel" then
+            table.remove(UISpecialFrames,i)
+        end
+    end
     SLASH_NEEDFORGREED1 = "/needforgreed"
     local used
     for key,value in pairs(_G) do

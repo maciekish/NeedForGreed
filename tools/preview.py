@@ -74,6 +74,7 @@ function scene(theme,view,zoom)
             sim.wow.find(function(b) return b.kind=='EditBox' end):SetText('Fenn')
         end
     end
+    NeedForGreedPanel:Fire("OnUpdate",1)
     return sim.wow.frames
 end
 """)

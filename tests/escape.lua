@@ -1,0 +1,31 @@
+local sim = dofile("tests/client.lua")
+local wow = sim.wow
+local function escape()
+    local focused = GetCurrentKeyBoardFocus()
+    if focused then focused:Fire("OnEscapePressed"); return end
+    for _,key in ipairs(UISpecialFrames) do
+        local f = _G[key]
+        if f and f:IsShown() then f:Hide() end
+    end
+end
+local other=CreateFrame("Frame","OtherAddonPanel",UIParent)
+table.insert(UISpecialFrames,"OtherAddonPanel")
+SlashCmdList.NEEDFORGREED("ledger")
+local main, settings = NeedForGreedPanel, NeedForGreedSettingsPanel
+local search = wow.find(function(f) return f.kind=="EditBox" end)
+search:SetText("twilight")
+search:SetFocus()
+escape()
+assert(main:IsShown() and not search:HasFocus() and search:GetText()=="")
+SlashCmdList.NEEDFORGREED("settings")
+assert(main:IsShown() and settings:IsShown())
+escape()
+assert(main:IsShown() and settings:IsShown(),"Escape closed Need for Greed")
+assert(not other:IsShown(),"Escape must still work on other addons")
+settings:Hide()
+SlashCmdList.NEEDFORGREED()
+assert(not main:IsShown(),"manual close stopped working")
+SlashCmdList.NEEDFORGREED("lifetime")
+escape()
+assert(main:IsShown())
+print("PASS Escape leaves journal/settings open, respects focus, other windows and manual close")

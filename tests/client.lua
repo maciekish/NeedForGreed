@@ -31,7 +31,7 @@ function HandleModifiedItemClick(link) sim.linked=link end
 Enum = {EncounterLootDropRollState={NeedMainSpec=0,NeedOffSpec=1,Transmog=2,Greed=3,NoRoll=4,Pass=5}}
 C_LootHistory = {}
 function C_LootHistory.GetInfoForEncounter() return {encounterName="Edwin VanCleef"} end
-function C_LootHistory.GetLootHistoryTime() return sim.clock-1797793000 end
+function C_LootHistory.GetLootHistoryTime() return (sim.clock-1797793000)*1000 end
 function C_LootHistory.GetSortedInfoForDrop(_,key) return sim.drops[key] end
 function C_LootHistory.GetSortedDropsForEncounter() return sim.drops end
 YOU="You"

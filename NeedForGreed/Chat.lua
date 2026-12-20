@@ -44,7 +44,9 @@ end
 
 local function player(text)
     local name = text:match("|Hplayer:([^:|]+)") or text
-    return name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("^%s*%[?([^%[%]|%s]+)%]?%s*$")
+    -- Forever companions may have spaces in a single character name.
+    name = name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    return name:match("^%s*%[?([^%[%]|%c]-)%]?%s*$")
 end
 
 function G.parse(text)

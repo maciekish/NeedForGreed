@@ -8,6 +8,11 @@ registered only when free. Right-click the die or click the gear for Settings.
   participant choices, actual rolls when reported, winner, losses and passes.
   Hover for the full date/time, zone, encounter when provided and item ID.
   Shift-click an item to insert its link into an open chat edit box.
+  Ledger and Wins show up to three items at once. Use the wheel to scroll
+  smoothly through the latest ten, or the footer buttons to jump three at
+  a time. Search reaches the entire archive. Height changes animate.
+  Escape clears a focused search without closing the window. Use the X
+  or /nfg to close the journal.
 * **Wins** — confirmed winners only. Search a name to see what they won.
 * **Players** — Need, Greed and combined rates. Hover for the actual
   wins/attempts and passes. Click to explore the player's matching drops.
@@ -35,7 +40,9 @@ History begins with observed group rolls. The addon reads native loot history
 and localized roll announcements, never guesses from ordinary loot pickups,
 never rolls for you and never sends data. Missing events can leave a record
 incomplete; if identical drops lack distinguishing IDs in chat, attribution
-is best effort until native rosters arrive. No history cap. WoW persists
+is best effort until native rosters arrive. Matching loot-history IDs join
+chat and native results. Older unambiguous duplicate rows are suppressed
+in the journal without deleting saved records. No history cap. WoW persists
 SavedVariables on logout or reload; the machine's existing file sync policy applies.
 
 ## Development
