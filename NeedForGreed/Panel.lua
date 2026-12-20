@@ -1,10 +1,12 @@
 local _, G = ...
 local UI = SwicUI
 local icon = "Interface\\AddOns\\NeedForGreed\\Dice"
-local views, size = {"Ledger","Wins","Players"}, 30
+local views, size = {"Ledger","Wins","Players","Lifetime"}, 30
 local db, realm, panel, settings, c
 local view, page, selected, person, returnPage = "Ledger", 1
 local nav, search, prompt, clear, back, nextPage, prevPage, count, measure
+local me, favorites, editing
+local journalBar, manage, picker, filter, hint
 local draw
 
 local function logo(parent,x,y,n)
@@ -20,15 +22,18 @@ local function short(name)
 end
 
 -- Fit proportional fonts at the actual scale; never split a UTF-8 character.
-local function fit(text,width,font)
-    measure:SetFont(panel.theme.fonts.body,panel.theme.sizes[font],"")
-    measure:SetText(text)
-    if measure:GetUnboundedStringWidth() <= width then return text end
+local function fit(text,width,font,suffix)
+    local theme = panel.theme
+    suffix = suffix or ""
+    local units = PixelUtil.GetNearestPixelSize(theme.sizes[font],measure:GetEffectiveScale(),1)
+    measure:SetFont(theme.fonts[font] or theme.fonts.body,units,"")
+    measure:SetText(text..suffix)
+    if measure:GetUnboundedStringWidth() <= width then return text..suffix end
     repeat
         text = text:gsub("[^\128-\191][\128-\191]*$","")
-        measure:SetText(text.."…")
+        measure:SetText(text.."…"..suffix)
     until text == "" or measure:GetUnboundedStringWidth() <= width
-    return text.."…"
+    return text.."…"..suffix
 end
 
 local function choice(p)
@@ -101,19 +106,62 @@ local function stats(s)
         value="Both  "..G.rate(s.both), icon="I", color=s.both.wins>0 and c.mint or c.dim, tip=tip}
 end
 
+local function lifetimeGroups()
+    local groups = {}
+    for i,s in ipairs(G.lifetime(db,me,favorites)) do
+        local combined = ("  ·  Both  %dW / %dL  ·  %s"):format(
+            s.both.wins,s.both.n-s.both.wins,G.rate(s.both))
+        local name = short(s.name)..(i==1 and " (You)" or "")
+        local title = fit(name,325,"group",combined)
+        local rows = {}
+        for j,key in ipairs({"Need","Greed"}) do
+            local counter = s[key]
+            local wins, losses = counter.wins, counter.n-counter.wins
+            local detail = wins..(wins==1 and " win" or " wins").."  ·  "..
+                losses..(losses==1 and " loss" or " losses")
+            rows[j] = {key=s.name..":"..key, label=key, detail=detail, value=G.rate(counter),
+                icon="I", color=counter.n==0 and c.dim or c.mint,
+                tip=s.name.."\n"..breakdown(key,counter).."\nPasses and unresolved rolls excluded."}
+        end
+        groups[i] = {key=s.name,name=title,rows=rows}
+    end
+    return groups
+end
+
+local function favoriteIndex(name)
+    for i,saved in ipairs(favorites) do
+        if saved == name then return i end
+    end
+end
+
+local function favoriteRow(name)
+    local pinned = favoriteIndex(name)
+    local full = not pinned and #favorites>=2
+    return {key=name, candidate=name, label=name, name=fit(short(name),200,"name"),
+        value=pinned and "Remove" or full and "Full" or "Add", muted=full,
+        icon=pinned and "C" or "I", color=pinned and c.mint or full and c.dim or c.gold,
+        tip=full and "Remove a favorite to free a slot." or pinned and "Remove from Lifetime." or "Add to Lifetime."}
+end
+
 local function reset()
     panel:ResetScroll()
     search:ClearFocus()
+    filter:ClearFocus()
 end
 
 local function selectView(key)
     reset()
-    view, selected, person, page = key, nil, nil, 1
+    view, selected, person, page, editing = key, nil, nil, 1, false
     draw()
 end
 
 local function click(row)
-    if row.drop then
+    if row.candidate then
+        local index = favoriteIndex(row.candidate)
+        if index then table.remove(favorites,index)
+        elseif #favorites < 2 then favorites[#favorites+1] = row.candidate end
+        draw()
+    elseif row.drop then
         if IsModifiedClick("CHATLINK") then
             HandleModifiedItemClick(row.drop.link)
         elseif not selected then
@@ -147,13 +195,15 @@ local function controls(top)
     measure = body:CreateFontString(nil,"OVERLAY","GameFontNormal")
     measure:Hide()
     nav = u.place(CreateFrame("Frame",nil,body),0,top,W,80)
+    local width = W/#views
     for i,key in ipairs(views) do
-        local b = u.button(nav,(i-1)*W/3,0,W/3,32,function() selectView(key) end)
-        b.textLabel = u.label(b,0,0,W/3,32,"tab",c.dim,"CENTER",key)
-        b.line = u.fill(b,16,30,W/3-32,2,c.gold)
+        local b = u.button(nav,(i-1)*width,0,width,32,function() selectView(key) end)
+        b.textLabel = u.label(b,0,0,width,32,"tab",c.dim,"CENTER",key)
+        b.line = u.fill(b,16,30,width-32,2,c.gold)
         nav[key] = b
     end
     local bar = u.place(CreateFrame("Frame",nil,nav),0,32,W,46)
+    journalBar = bar
     search = u.input(bar,14,W-62,false)
     search:SetMaxLetters(128)
     search:SetTextInsets(9,32,0,0)
@@ -174,7 +224,30 @@ local function controls(top)
     end)
     search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
     search:SetScript("OnEscapePressed",function(self) self:ClearFocus(); self:SetText("") end)
+    local function togglePicker()
+        reset()
+        editing, page = not editing, 1
+        filter:SetText("")
+        draw()
+    end
+    manage = u.button(nav,0,32,W,46,togglePicker)
+    manage.caption = u.label(manage,0,0,W,46,"tab",c.gold,"CENTER")
+    picker = u.place(CreateFrame("Frame",nil,nav),0,32,W,46)
+    filter = u.input(picker,14,W-96,false)
+    filter:SetMaxLetters(64)
+    hint = u.label(filter,9,0,W-114,30,"input",c.dim,"LEFT","Find player or realm…")
+    filter:SetScript("OnTextChanged",function()
+        if not editing then return end
+        page = 1
+        panel:ResetScroll()
+        draw()
+    end)
+    filter:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    filter:SetScript("OnEscapePressed",togglePicker)
+    local done = u.button(picker,W-78,8,68,30,togglePicker)
+    u.label(done,0,0,68,30,"tab",c.gold,"CENTER","Done")
     panel:HookScript("OnHide",function()
+        filter:ClearFocus()
         search:ClearFocus()
         search:SetText("")
     end)
@@ -190,22 +263,28 @@ end
 
 draw = function()
     local mode = person and "Ledger" or view
-    local query = search:GetText()
+    local lifetime = mode == "Lifetime" and not editing
+    local query = editing and filter:GetText() or search:GetText()
     local rows, total, pages = {}, 0, 1
-    if selected then
+    if lifetime then
+        total = 1+#favorites
+    elseif selected then
         rows = rolls(selected)
         total = #rows-1
     else
-        local result = G.query(db,mode,query,person)
+        local result = editing and G.candidates(db,me,favorites,query) or G.query(db,mode,query,person)
         total = #result
         pages = math.max(1,math.ceil(total/size))
         page = math.max(1,math.min(pages,page))
         for i=(page-1)*size+1,math.min(total,page*size) do
-            rows[#rows+1] = mode == "Players" and stats(result[i]) or itemRow(result[i],i)
+            if editing then rows[#rows+1] = favoriteRow(result[i])
+            elseif mode == "Players" then rows[#rows+1] = stats(result[i])
+            else rows[#rows+1] = itemRow(result[i],i) end
         end
     end
     panel:Restore()
-    local subtitle = selected and (total.." participants") or person and short(person)
+    local subtitle = lifetime and "Lifetime wins and losses" or editing and ("Favorites  ·  "..#favorites.."/2")
+        or selected and (total.." participants") or person and short(person)
         or view=="Players" and "Win rates by player" or view=="Wins" and "Winner journal" or "Group loot journal"
     local top = panel:Layout(1,false,fit(subtitle,195,"subtitle"))
     panel:LayoutSearch(top,false)
@@ -214,20 +293,27 @@ draw = function()
         nav[key].line:SetShown(view == key)
         nav[key].textLabel:SetTextColor(unpack(view == key and c.gold or c.dim))
     end
+    journalBar:SetShown(mode~="Lifetime")
+    manage:SetShown(lifetime)
+    manage.caption:SetText("Edit favorites  ·  "..#favorites.."/2")
+    picker:SetShown(editing)
+    hint:SetShown(query=="")
     prompt:SetShown(query=="")
     clear:SetShown(query~="")
     back:SetShown(not not (selected or person))
     back.caption:SetText("‹  Back to "..(selected and person and short(person) or view))
-    local noun = mode=="Players" and "player" or mode=="Wins" and "win" or "drop"
+    local noun = (mode=="Players" or editing) and "player" or mode=="Wins" and "win" or "drop"
     count:SetText(pages>1 and ("Page "..page.." / "..pages) or
         (total.." "..noun..(total==1 and "" or "s")))
     prevPage:SetShown(page>1)
     nextPage:SetShown(page<pages)
-    panel.foot:SetShown(not selected)
+    panel.foot:SetShown(not selected and not lifetime)
     local empty = query ~= "" and "Nothing matches this search." or mode=="Wins" and "No confirmed wins yet."
         or "Your first group roll will appear here."
-    panel:Render({{key=mode,rows=rows}}, {start=top+(nav:IsShown() and 80 or 36),
-        compact=not not selected, flat=true, wholeRows=true, empty=empty})
+    if editing then empty = query=="" and "No other players recorded yet." or "No matching players." end
+    local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
+    panel:Render(groups, {start=top+(nav:IsShown() and 80 or 36),
+        compact=lifetime or not not selected, flat=not lifetime, wholeRows=true, empty=empty})
 end
 
 local queued
@@ -253,6 +339,9 @@ function G.login(history,home)
     db, realm = history,home
     NeedForGreedPrefs = NeedForGreedPrefs or {classTheme=true}
     local prefs = NeedForGreedPrefs
+    me = UnitName("player").."-"..realm
+    prefs.favorites = prefs.favorites or {}
+    favorites = prefs.favorites
     prefs.enabled = prefs.enabled or {}
     prefs.enabled.drawer = false
     if prefs.enabled.minimap == nil then prefs.enabled.minimap = true end
@@ -276,6 +365,6 @@ function G.login(history,home)
     if not used then SLASH_NEEDFORGREED2 = "/nfg" end
     SlashCmdList.NEEDFORGREED = function(text)
         local cmd = (text or ""):lower():match("^%s*(.-)%s*$")
-        open(({settings=2, players="Players", wins="Wins", ledger="Ledger"})[cmd])
+        open(({settings=2, players="Players", lifetime="Lifetime", wins="Wins", ledger="Ledger"})[cmd])
     end
 end

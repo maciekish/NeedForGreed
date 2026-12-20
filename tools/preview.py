@@ -43,8 +43,11 @@ for i,title in ipairs(items) do
     table.insert(drops,1,d)
 end
 function scene(theme,view,zoom)
-    NeedForGreedDB = view=='empty' and {} or drops
+    NeedForGreedDB = (view=='empty' or view=='new') and {} or drops
     NeedForGreedPrefs = {theme=theme,enabled={drawer=false,minimap=false},scalePercent=75}
+    if view=='Lifetime' or view=='picker' then
+        NeedForGreedPrefs.favorites={'Fenn-Forever','Dusk-Forever'}
+    end
     sim.load()
     UIParent:SetScale(zoom*PixelUtil.GetPixelToUIUnitFactor()/.75)
     Minimap:Hide()
@@ -60,7 +63,10 @@ function scene(theme,view,zoom)
             if gap>0 then f:Fire("OnMouseWheel",-math.ceil(gap/sel:GetHeight())) end
         end
     else
-        SlashCmdList.NEEDFORGREED(view)
+        SlashCmdList.NEEDFORGREED((view=='new' or view=='picker') and 'lifetime' or view)
+        if view=='picker' then
+            sim.wow.find(function(b) return b.text=='Edit favorites  ·  2/2' end):GetParent():Click()
+        end
         NeedForGreedPanel:Resize()
         if view=='rolls' then
             sim.wow.find(function(b) return b.data and b.data.key=='drop1' end):Click()
@@ -76,8 +82,8 @@ themes += [t+':art' for t in themes]
 if 'quick' in sys.argv:
     themes=['HUNTER:art','parchment']
 warnings=[]
-for k,views in enumerate([('Ledger','rolls','Wins'),('Players','empty'),('General','Theme')]):
-    w,h=(216,265) if k<2 else (246,238)
+for k,views in enumerate([('Ledger','rolls','Wins'),('Players','empty'),('General','Theme'),('Lifetime','new','picker')]):
+    w,h=(216,265) if k!=2 else (246,238)
     columns=4
     sheet=Image.new('RGB',(w*columns,h*((len(themes)+columns-1)//columns)*len(views)),'#263141')
     for i,theme in enumerate(themes):
@@ -92,5 +98,5 @@ for k,views in enumerate([('Ledger','rolls','Wins'),('Players','empty'),('Genera
             sheet.paste(im,((i%columns)*w+(w-im.width)//2,((i//columns)*len(views)+j)*h+(h-im.height)//2))
     sheet.thumbnail((1260,2000))
     sheet.save(out/('sheet%d.jpg'%k),quality=90)
-print('Rendered',len(themes)*7,'layouts;',len(warnings),'with overflow:',warnings[:8])
+print('Rendered',len(themes)*10,'layouts;',len(warnings),'with overflow:',warnings[:8])
 if warnings: sys.exit(1)

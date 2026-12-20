@@ -11,6 +11,12 @@ registered only when free. Right-click the die or click the gear for Settings.
 * **Wins** — confirmed winners only. Search a name to see what they won.
 * **Players** — Need, Greed and combined rates. Hover for the actual
   wins/attempts and passes. Click to explore the player's matching drops.
+* **Lifetime** — type /nfg lifetime or open the fourth tab. Your current
+  character is always first. Choose **Edit favorites**, search by name or
+  realm, click **Add** or **Remove**, then **Done**. Each character can
+  save two other players. The totals include all recorded history, even
+  before favoriting, and ignore journal filters. Each heading shows combined
+  wins, losses and win rate; expand it for Need and Greed separately.
 * **Search** — combine literal terms, e.g. "Iris greed lost", "#5194",
   "Deadmines 2026-12" or "from:2026-12-01 to:2026-12-20" (inclusive, local
   dates). Searches apply across all pages. In Players, rates describe the

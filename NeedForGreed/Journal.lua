@@ -21,10 +21,14 @@ local function matches(text, words)
     return true
 end
 
+local function blank(name)
+    return {name=name, Need={wins=0,n=0}, Greed={wins=0,n=0}, both={wins=0,n=0}, passes=0}
+end
+
 local function tally(totals,name,d,p)
     local s = totals[name]
     if not s then
-        s = {name=name, Need={wins=0,n=0}, Greed={wins=0,n=0}, both={wins=0,n=0}, passes=0}
+        s = blank(name)
         totals[name] = s
     end
     if p.choice == "Pass" then s.passes = s.passes+1 end
@@ -34,6 +38,40 @@ local function tally(totals,name,d,p)
     if d.winner == name then
         category.wins, s.both.wins = category.wins+1, s.both.wins+1
     end
+end
+
+-- Keep the pinned order, even for a character with no decided rolls.
+-- Read only the three relevant names, without applying journal filters.
+function G.lifetime(db,me,favorites)
+    local names = {me,unpack(favorites)}
+    local totals, list = {}, {}
+    for i,name in ipairs(names) do
+        list[i] = blank(name)
+        totals[name] = list[i]
+    end
+    for _,d in ipairs(db) do
+        for _,name in ipairs(names) do
+            local p = d.players[name]
+            if p then tally(totals,name,d,p) end
+        end
+    end
+    return list
+end
+
+function G.candidates(db,me,favorites,query)
+    local seen, names = {[me]=true}, {}
+    query = lower(query):match("^%s*(.-)%s*$")
+    local function include(name)
+        if seen[name] then return end
+        seen[name] = true
+        if lower(name):find(query,1,true) then names[#names+1] = name end
+    end
+    for _,name in ipairs(favorites) do include(name) end
+    for _,d in ipairs(db) do
+        for name in pairs(d.players) do include(name) end
+    end
+    table.sort(names)
+    return names
 end
 
 local function rank(a,b)
