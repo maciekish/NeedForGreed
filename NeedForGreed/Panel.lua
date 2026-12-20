@@ -54,6 +54,7 @@ local function itemRow(d,index)
     end
     if person then
         summary = G.outcome(d,person)
+        if summary == "Lost" then summary = short(winner) end
         line = choice(d.players[person]).."  ·  "..line
     end
     if selected then line = date("%Y-%m-%d  %H:%M",d.at).."  ·  "..d.place end
@@ -75,9 +76,14 @@ local function rolls(d)
         local p = d.players[name]
         local outcome = G.outcome(d,name)
         local won, pass = outcome == "Won", outcome == "Passed"
+        local value, result = outcome, outcome
+        if outcome == "Lost" then
+            value = fit(short(d.winner),panel.theme.metrics.valueWidth-5,"value")
+            result = "Won by "..d.winner
+        end
         rows[#rows+1] = {key="roll"..i, label=name, name=fit(short(name),200,"name"),
-            detail=choice(p), value=outcome, muted=pass, icon=won and "C" or pass and "" or "I",
-            color=won and c.mint or pass and c.dim or c.gold, tip=choice(p).."  ·  "..outcome.."\n"..info(d)}
+            detail=choice(p), value=value, muted=pass, icon=won and "C" or pass and "" or "I",
+            color=won and c.mint or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d)}
     end
     return rows
 end

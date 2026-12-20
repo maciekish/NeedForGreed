@@ -29,7 +29,21 @@ sim.flush()
 assert(label("Taskmaster Axe") and label("Iris"))
 assert(row("drop1").data.detail:find("Need",1,true))
 button("Taskmaster Axe")
-assert(label("Won") and label("Lost") and label("2 participants"))
+assert(label("Won") and not label("Lost") and label("2 participants"))
+assert(row("roll2").value:GetText()=="Iris" and row("roll2").tip:find("Won by Iris-Forever",1,true))
+local first = NeedForGreedDB[1]
+local other = "Valérianna-SomeVeryLongRealm"
+first.players[other],first.winner = first.players["Iris-Forever"],other
+first.players["Iris-Forever"] = nil
+first.players["Pip-Forever"] = {choice="Pass"}
+sim.G.changed()
+sim.flush()
+assert(row("roll1").value:GetText()=="Won" and row("roll3").value:GetText()=="Passed")
+assert(row("roll2").value:GetText():match("…$") and row("roll2").tip:find(other,1,true))
+first.players["Iris-Forever"],first.winner = first.players[other],"Iris-Forever"
+first.players[other],first.players["Pip-Forever"] = nil,nil
+sim.G.changed()
+sim.flush()
 sim.shift=true
 button("Taskmaster Axe")
 assert(sim.linked==link)
@@ -39,7 +53,8 @@ button("Players")
 assert(label("Both  100%") and label("Need  100%    Greed  —"))
 assert(row("Iris-Forever").tip:match("1 / 1"))
 button("Rex")
-assert(label("Lost") and not label("Players"))
+assert(row("drop1").value:GetText()=="Iris" and not label("Lost") and not label("Players"))
+assert(#sim.G.query(NeedForGreedDB,"Ledger","rex lost")==1)
 button("Taskmaster Axe")
 button("‹  Back to Rex")
 button("‹  Back to Players")
