@@ -15,10 +15,24 @@ local function check(r,need,greed)
     local t=assert(r.tallies)
     for kind,count in pairs({Need=need,Greed=greed}) do
         local picture,label=t[kind].icon,t[kind].text
-        assert(picture:IsVisible() and label:IsVisible() and label:GetText()==tostring(count))
+        assert(picture:IsVisible())
+        if count==0 then
+            assert(picture:GetAlpha()<.5)
+            for _,stroke in ipairs(t[kind].strokes) do assert(not stroke.label:IsVisible()) end
+        else
+            assert(picture:GetAlpha()==1 and label:IsVisible() and label:GetText()==tostring(count))
+        end
         assert(picture:GetTexture():find(kind=="Need" and "Dice" or "Coin"))
         assert(picture:GetWidth()>=32 and picture:GetTop()<=r:GetTop() and picture:GetBottom()>=r:GetBottom())
-        assert(label:GetUnboundedStringWidth()<=picture:GetWidth() and select(2,label:GetFont())>=14)
+        if count>0 then
+            assert(select(3,label:GetFont())=="OUTLINE" and #t[kind].strokes==9)
+            for _,stroke in ipairs(t[kind].strokes) do
+                local _,_,_,x,y=stroke.label:GetPoint()
+                local pixels=math.max(math.abs(x),math.abs(y))*r:GetEffectiveScale()/PixelUtil.GetPixelToUIUnitFactor()
+                assert(math.abs(pixels-(stroke.label==label and 0 or 2))<.001)
+            end
+            assert(label:GetUnboundedStringWidth()<=picture:GetWidth() and select(2,label:GetFont())>=14)
+        end
         assert(r.name:GetLeft()+r.name:GetUnboundedStringWidth()<picture:GetLeft())
         assert(r.detail:GetLeft()+r.detail:GetUnboundedStringWidth()<picture:GetLeft())
     end

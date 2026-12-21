@@ -1,5 +1,13 @@
 local _, G = ...
-local lower = strlower or string.lower
+local fold = {}
+local capitals = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯÀÁÂÃÄÅĄÆÇĆÈÉÊËĘÍÎÏŁŃÑÓÔÕÖŚÙÚÛÜŹŻŒ"
+local small = "абвгдеёжзийклмнопрстуфхцчшщъыьэюяàáâãäåąæçćèéêëęíîïłńñóôõöśùúûüźżœ"
+local nextLetter = small:gmatch("..")
+for letter in capitals:gmatch("..") do fold[letter] = nextLetter() end
+local function lower(text)
+    -- Lua 5.1 lower only folds ASCII on some clients.
+    return ((strlower or string.lower)(text):gsub("[\194-\223][\128-\191]",fold))
+end
 
 function G.item(d)
     local id = d.link:match("|Hitem:(%d+)")
@@ -82,7 +90,7 @@ end
 
 -- A multiword search must match the same participant: "Iris need lost"
 -- must not match Iris passing while another player's Need lost.
-function G.query(db, view, query, person, today, reverse)
+local function parse(query)
     local terms, first, last, itemID = {}, "", "9999-12-31"
     for word in lower(query):gmatch("%S+") do
         local op, day = word:match("^(%a+):(%d%d%d%d%-%d%d%-%d%d)$")
@@ -91,6 +99,11 @@ function G.query(db, view, query, person, today, reverse)
         elseif word:match("^#%d+$") then itemID = word:sub(2)
         else terms[#terms+1] = word end
     end
+    return terms, first, last, itemID
+end
+
+function G.query(db, view, query, person, today, reverse)
+    local terms, first, last, itemID = parse(query)
     local list, totals = {}, {}
     for i=reverse and 1 or #db,reverse and #db or 1,reverse and 1 or -1 do
         local d = db[i]
@@ -103,14 +116,14 @@ function G.query(db, view, query, person, today, reverse)
             if not found then
                 local item, id = G.item(d)
                 base = lower(table.concat({item,"#"..id,d.place,d.boss or "",day,date("%d %b %Y %H:%M",d.at),
-                    d.allPassed and "all passed" or ""}," "))
+                    d.allPassed and "all passed "..G.L("All passed") or ""}," "))
                 found = matches(base,terms)
             end
             if view == "Players" or not found then
                 for name,p in pairs(d.players) do
                     if (not person or name == person) and (view ~= "Wins" or name == d.winner) then
                         if #terms == 0 or matches(base.." "..lower(name.." "..(p.choice or "").." "..
-                            G.outcome(d,name).." "..(p.roll or "")),terms) then
+                            G.outcome(d,name).." "..G.L(p.choice or "").." "..G.L(G.outcome(d,name)).." "..(p.roll or "")),terms) then
                             if view == "Players" then tally(totals,name,d,p)
                             else found = true; break end
                         end
@@ -152,4 +165,81 @@ end
 function G.rate(s)
     if s.n == 0 then return "—" end
     return ("%d%%"):format(math.floor(s.wins*100/s.n+.5))
+end
+
+-- The client ships square LFG portraits. Map IDs work across languages;
+-- English names also classify older records that predate map capture.
+local portraits = {
+    [33]="SHADOWFANGKEEP", [34]="STORMWINDSTOCKADES", [36]="DEADMINES",
+    [43]="WAILINGCAVERNS", [47]="RAZORFENKRAUL", [48]="BLACKFATHOMDEEPS",
+    [70]="ULDAMAN", [90]="GNOMEREGAN", [109]="SUNKENTEMPLE", [129]="RAZORFENDOWNS",
+    [189]="SCARLETMONASTERY", [209]="ZULFARAK", [229]="BLACKROCKSPIRE",
+    [230]="BLACKROCKDEPTHS", [289]="SCHOLOMANCE", [329]="STRATHOLME",
+    [349]="MARAUDON", [389]="RAGEFIRECHASM", [429]="DIREMAUL",
+}
+local byPlace = {["The Deadmines"]=36,["The Stockade"]=34,["The Stockades"]=34,
+    ["The Temple of Atal'Hakkar"]=109,["The Drowned City"]="city",
+    ["Die versunkene Stadt"]="city", ["La Ciudad Sumergida"]="city", ["La cité engloutie"]="city",
+    ["Zatopione Miasto"]="city", ["A Cidade Afogada"]="city", ["Затонувший город"]="city"}
+for map,art in pairs(portraits) do byPlace[art]=map end
+
+-- Learn the map even when the game adds new dungeons between builds.
+local drowned = {}
+local function dungeonMap(place)
+    return byPlace[place] or byPlace[place:upper():gsub("[^A-Z]","")]
+end
+
+function G.portrait(place,map)
+    local key = dungeonMap(place)
+    if key=="city" or drowned[map] then return "Interface\\AddOns\\NeedForGreed\\DrownedCity" end
+    return "Interface\\LFGFrame\\LFGICON-"..(portraits[map] or portraits[key] or "DUNGEON")
+end
+
+-- Keep an index of visits, not a second copy of the loot. Before visit IDs
+-- were recorded the only reliable grouping is by location, never by a gap
+-- in drop times. A false ID denotes a known non-dungeon drop.
+function G.visits(db,query,today)
+    local list, byID, places = {}, {}, {}
+    local terms, first, last = parse(query)
+    local function add(id,place,started,name)
+        local entry = {id=id,place=place,started=started,name=name,count=0}
+        byID[id] = entry
+        local day = date("%Y-%m-%d",started)
+        if (not today or day==today) and day>=first and day<=last
+            and matches(lower(place.." "..day.." "..(name or "")),terms) then
+            list[#list+1] = entry
+        end
+        return entry
+    end
+    for i=#NeedForGreedVisits,1,-1 do
+        local v = NeedForGreedVisits[i]
+        if v.map and byPlace[v.place]=="city" then drowned[v.map]=true end
+        places[v.place] = true
+        add(i,v.place,v.started,v.name)
+    end
+    for i=#db,1,-1 do
+        local d = db[i]
+        local entry = byID[d.visit]
+        -- A legacy zone name alone does not prove this was a dungeon.
+        if d.visit==nil and (places[d.place] or dungeonMap(d.place)) then entry = byID[d.place] or add(d.place,d.place,d.at) end
+        if entry then entry.count = entry.count+1 end
+    end
+    for i,v in ipairs(list) do
+        if v.id==G.currentVisit then table.remove(list,i); table.insert(list,1,v); break end
+    end
+    return list
+end
+
+function G.visitDrops(db,id)
+    local list, order = {}, {}
+    for i,d in ipairs(db) do
+        if d.visit==id or (d.visit==nil and d.place==id) then
+            list[#list+1], order[d] = d, i
+        end
+    end
+    table.sort(list,function(a,b)
+        if a.at==b.at then return order[a]>order[b] end
+        return a.at>b.at
+    end)
+    return list
 end

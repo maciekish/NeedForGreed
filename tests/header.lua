@@ -11,6 +11,8 @@ local function check(panel)
     local bar,mint=panel.bar,panel.theme.colors.mint
     local journal=assert(bar.journalButton)
     local gear=sim.wow.find(function(b) return b:GetParent()==bar and b.tip=="Settings" end)
+    local art=sim.wow.find(function(o) return o:GetParent()==journal and o.texture and o.texture:find("Journal") end)
+    assert(art:IsVisible() and art:GetWidth()==22)
     assert(journal:IsVisible() and journal.tip=="Open journal")
     assert(not panel:IsShown() or not panel.foot:IsShown())
     if bar.side then
@@ -34,7 +36,9 @@ local function check(panel)
 end
 for _,dock in ipairs({"BOTTOM","TOP","LEFT","RIGHT","CENTER"}) do
     NeedForGreedPrefs={drawerAnchor=dock,drawerDock=dock,drawerX=0,drawerY=0,theme="HUNTER"}
-    NeedForGreedPrefs.dungeon={place=sim.zone,first=1,started=sim.clock}
+    NeedForGreedVisits={{owner=UnitGUID("player"),name=me,place=sim.zone,started=sim.clock}}
+    for _,d in ipairs(NeedForGreedDB) do d.visit=1 end
+    NeedForGreedPrefs.dungeon={visit=1,place=sim.zone,first=1,started=sim.clock}
     sim.load()
     local panel=NeedForGreedPanel
     for _,theme in ipairs(SwicUI.themes) do

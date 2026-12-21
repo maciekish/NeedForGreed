@@ -18,9 +18,11 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
 * **/nfg** or **/needforgreed** toggles the drawer. You can also use the
   chevron or the minimap die. Drag the header to any screen edge to dock
   it, or away from the edges to float. Scroll smoothly through the last
-  ten drops, three at a time on screen.
+  ten drops, three at a time on screen. Newest is at the top
+  unless docked to the top edge, where the newest row is at the bottom.
 * New rolls open a closed drawer. The die shows how many other players chose
   **Need**, and the coin shows **Greed**, even before scores arrive.
+  With zero votes the corresponding icon is dimmed and has no number.
   The **60-second** countdown starts only when the last roll has a winner
   or everyone passes. A new roll stops the countdown; a new result restarts
   it. A drawer you opened yourself stays open.
@@ -57,6 +59,13 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   Step through adjacent drops or click a participant to see their history.
   Back restores the previous search, page and scroll position.
 * **Wins** — only confirmed wins by your current character, across all dates.
+* **Dungeons** — type **/nfg dungeons** to see the current visit first,
+  then past visits. Each shows its date, local time range and elapsed
+  hours:minutes:seconds. The clock stops at the dungeon finder completion
+  notification when available, otherwise on exit. A corpse run does not
+  end a visit. Select a visit to browse its drops, newest first.
+  Older drops without visit IDs appear as **Earlier drops** for known
+  dungeon locations. Other unclassified loot remains in Ledger.
 * **Players** — Need, Greed and combined rates. Hover for the actual
   wins/attempts and passes. Click for matching drops and a shortcut to add or remove a favorite.
 * **Lifetime** — type /nfg lifetime or open the Lifetime section. Your current
@@ -71,7 +80,9 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   filtered sample; clear the search for lifetime rates.
 * **Settings** — minimap toggle, shared window scale, independent window
   positions, 16 paired theme previews and class matching. Settings are
-  per character; the ledger is account-wide.
+  per character; the ledger is account-wide. Follow the game language or
+  choose English, German, Spanish, French, Polish, Brazilian Portuguese or
+  Russian under **General**. Item names follow the game client.
 
 A win rate is wins divided by decided attempts in that category, not average
 roll value. Both uses the sum of wins over the sum of attempts. A Greed
@@ -93,10 +104,11 @@ SavedVariables on logout or reload; the machine's existing file sync policy appl
 Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
 Run lua5.1 tests/check.lua. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
-CI uses SwicUI v1.9.1 and the offline renderer from Preflight v1.4.0.
+CI uses SwicUI v1.9.2 and the offline renderer from Preflight v1.4.0.
 For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`
 to verify the count-only drawer across themes and dock positions. The released
 SwicUI 1.9.1 and 1.9.2 builds ignore this option.
 Set PREFLIGHT_DIR to use a different checkout path. Preview data and
-representative icons never enter the installed addon. The tagged release
+representative icons never enter the installed addon. Use only uncommon
+(green) or better drops in sample data; never gray or white items. The tagged release
 workflow packages only the NeedForGreed folder, plus separate WowUp metadata.

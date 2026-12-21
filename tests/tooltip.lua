@@ -87,3 +87,22 @@ sim.G.changed()
 sim.flush()
 assert(GameTooltip:GetOwner()==UIParent)
 print("PASS individual roll tooltip, score order, ties, pass, missing, live updates and icon isolation")
+
+-- A dungeon drill-down uses the exact same interactions as the drawer.
+d.visit=sim.G.currentVisit
+d.winner=other
+SlashCmdList.NEEDFORGREED("dungeons")
+row(book,"visit1"):Click()
+local visitItem=hover(book,"drop1")
+assert(visitItem.value:GetText()=="Fenn-Other" and visitItem.data.badgeTexture:find("Coin"))
+local R,G,B=visitItem.value:GetTextColor()
+assert(R==.25 and G==.78 and B==.92)
+assert(#lines==6)
+check(1,"Pip","Need",99)
+visitItem:Fire("OnLeave")
+visitItem.iconButton:Fire("OnEnter")
+assert(tooltip:GetOwner()==visitItem.iconButton and tooltip.hyperlink==d.link)
+visitItem.iconButton:Fire("OnLeave")
+sim.wow.find(function(f) return f:IsVisible() and f.text=="‹  Back to Dungeons" end):GetParent():Click()
+assert(row(book,"visit1"):IsVisible())
+print("PASS dungeon drill-down, class, badge, full hover, item hover and back")

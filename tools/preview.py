@@ -13,6 +13,10 @@ original=preview.asset
 def resolve(path):
     if path == r'Interface\AddOns\NeedForGreed\Dice':
         return Path('NeedForGreed/Dice')
+    if path == r"Interface\AddOns\NeedForGreed\Journal":
+        return Path("NeedForGreed/Journal")
+    if path == r"Interface\AddOns\NeedForGreed\DrownedCity":
+        return Path("NeedForGreed/DrownedCity")
     return original(path)
 preview.asset=resolve
 
@@ -25,6 +29,11 @@ def texture_source(name):
         if buttons:
             return Image.open(Path(buttons)/(name.split("\\")[-1]+".PNG"))
         name=r"Interface\AddOns\NeedForGreed\Dice" if "Dice" in name else r"Interface\Icons\inv_misc_coin_01"
+    if isinstance(name,str) and name.startswith(r"Interface\LFGFrame\LFGICON-"):
+        folder=os.getenv("WOW_PORTRAITS")
+        if folder:
+            return Image.open(Path(folder)/(name.split("\\")[-1]+".PNG"))
+        return Image.open(Path("NeedForGreed/DrownedCity.tga"))
     return source(name)
 preview.texture_source=texture_source
 
@@ -41,6 +50,7 @@ preview.label = label
 
 lua=LuaRuntime(unpack_returned_tuples=True)
 lua.globals().measure=measure
+lua.globals().locale=os.getenv("NFG_LOCALE","enUS")
 lua.execute("""
 sim = dofile('tests/client.lua')
 local Frame = getmetatable(UIParent).__index
@@ -52,18 +62,19 @@ function Frame:GetUnboundedStringWidth()
     return measure(self.font,self.fs,self.text,self:GetEffectiveScale()/PixelUtil.GetPixelToUIUnitFactor())
 end
 local names = {'Iris','Fenn','Dusk','Bramble','Pip'}
-local items = {'Living Branch','Smite’s Mighty Hammer','Orb of Deception','Medallion of Faith',
-    'Black Dragonscale','Cold Iron Pick','Reinforced Lockbox','Shadowgem','Gnarled Wand',
-    'Stone Hammer','Frozen Orb','Royal Pendant'}
+local items = {'Living Branch','Smite’s Mighty Hammer','Orb of Deception','VanCleef’s Medallion',
+    'Scaled Cloak','Miner’s Revenge','Ironbound Strongbox','Nightseye','Twisted Staff',
+    'Blacksmith’s Hammer','Shadow Orb','Royal Pendant'}
 -- Representative icons from the renderer’s reviewed offline fixture.
 local icons = {"inv_misc_branch_01","inv_hammer_20","inv_misc_orb_05","inv_jewelry_talisman_06",
     "inv_misc_monsterscales_08","inv_pick_02","inv_box_01","inv_misc_gem_amethyst_02"}
 function C_Item.GetItemIconByID(id)
     return "Interface\\\\Icons\\\\"..icons[(id-5101)%#icons+1]
 end
-local qualities = {2,3,4,1,2,0,1,2,3,5,4,6}
+local qualities = {2,3,4,3,2,2,2,3,2,3,4,2}
 local drops = {}
 for i,title in ipairs(items) do
+    assert(qualities[i]>=2,"Preview drops must be uncommon or better: "..title)
     local d={owner=UnitGUID('player'),at=1797794000-300*i,place='The Deadmines',players={},
         link='|cnIQ'..qualities[i]..':|Hitem:'..(5100+i)..'|h['..title..']|h|r'}
     local winner = i==2 and 1 or i%5+1
@@ -77,8 +88,36 @@ for i,title in ipairs(items) do
 end
 function scene(theme,view,zoom)
     NeedForGreedDB = (view=='empty' or view=='new') and {} or drops
-    NeedForGreedPrefs = {theme=theme,enabled={drawer=false,minimap=false},scalePercent=75}
-    NeedForGreedPrefs.dungeon={place=sim.zone,first=1,started=drops[1].at}
+    local function visit(place,age,duration)
+        local started=sim.clock-age
+        return {place=place,name="Iris-Forever",started=started,owner=UnitGUID("player"),
+            left=duration and started+duration}
+    end
+    NeedForGreedVisits = {visit("Shadowfang Keep",176400,2663),visit("Blackfathom Deeps",88000,3331),
+        visit("The Drowned City",7000,2829),visit("The Deadmines",2100)}
+    for i,d in ipairs(drops) do
+        d.visit=i<=2 and 1 or i<=4 and 2 or i<=6 and 3 or 4
+        local v=NeedForGreedVisits[d.visit]
+        d.place,d.at=v.place,v.started+((i-1)%3+1)*300+(i>9 and 900 or 0)
+    end
+    if view=="bottom" then
+        local sample={}
+        for i,d in ipairs(drops) do sample[i]=d end
+        local hunter="Zgonislaw Pudlowski-Forever"
+        for k=1,3 do
+            local row={}
+            for key,v in pairs(drops[13-k]) do row[key]=v end
+            row.players={["Iris-Forever"]={class="HUNTER",choice=k==1 and "Pass" or k==2 and "Need" or "Greed",roll=k>1 and 39 or nil},
+                [hunter]={class="HUNTER",choice=k==3 and "Greed" or "Need",roll=k>1 and 98-k or nil},
+                ["Fenn-Forever"]={class="MAGE",choice="Greed",roll=k>1 and 61 or nil},
+                ["Dusk-Forever"]={class="DRUID",choice="Greed",roll=k>1 and 84 or nil}}
+            row.winner=k>1 and hunter or nil
+            sample[13-k]=row
+        end
+        NeedForGreedDB=sample
+    end
+    NeedForGreedPrefs = {language=locale,theme=theme,enabled={drawer=false,minimap=false},scalePercent=75}
+    NeedForGreedPrefs.dungeon={visit=4,place=sim.zone,first=7,started=NeedForGreedVisits[4].started}
     if view=='Lifetime' or view=='picker' then
         NeedForGreedPrefs.favorites={'Fenn-Forever','Dusk-Forever'}
     end
@@ -99,7 +138,7 @@ function scene(theme,view,zoom)
         tracker.bar:PointChevron(view~='bar',true)
     else
         tracker.bar:Hide()
-        local cmd=({General='settings',Theme='settings',rolls='ledger',picker='lifetime',new='lifetime',player='players'})[view] or view
+        local cmd=({General='settings',Theme='settings',rolls='ledger',picker='lifetime',new='lifetime',visit='dungeons',player='players'})[view] or view
         SlashCmdList.NEEDFORGREED(cmd)
         f:Resize()
         f.body:Fire("OnUpdate",1)
@@ -109,7 +148,9 @@ function scene(theme,view,zoom)
             local gap=f.viewport:GetBottom()-sel:GetBottom()
             if gap>0 then f:Fire("OnMouseWheel",-math.ceil(gap/sel:GetHeight())) end
         elseif view=='picker' then
-            sim.wow.find(function(b) return b.text=='Edit favorites  ·  2/2' end):GetParent():Click()
+            sim.wow.find(function(b) return b.text==sim.G.L('Edit favorites')..'  ·  2/2' end):GetParent():Click()
+        elseif view=='visit' then
+            sim.wow.find(function(b) return b.data and b.data.key=='visit1' end):Click()
         elseif view=='rolls' or view=='player' then
             local key=view=='rolls' and 'drop1' or 'Fenn-Forever'
             sim.wow.find(function(b) return b.data and b.data.key==key end):Click()
@@ -125,7 +166,7 @@ if 'quick' in sys.argv:
 warnings=[]
 count=0
 for k,views in enumerate([('drawer','bar','empty'),('left','right','top','bottom'),
-                          ('Ledger','rolls','Wins'),('Players','player','General','Theme'),('Lifetime','new','picker')]):
+                          ('Ledger','rolls','Wins','Dungeons','visit'),('Players','player','General','Theme'),('Lifetime','new','picker')]):
     w,h=(282,184) if k<2 else (270,246)
     columns=4
     sheet=Image.new('RGB',(w*columns,h*((len(themes)+columns-1)//columns)*len(views)),'#263141')

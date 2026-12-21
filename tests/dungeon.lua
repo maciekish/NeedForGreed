@@ -46,7 +46,7 @@ check("1 / 13")
 SlashCmdList.NEEDFORGREED()
 sim.fire("CHAT_MSG_LOOT","Iris won: "..pending)
 check("2 / 14")
-if NeedForGreedPanel.bar.SetMeter then assert(NeedForGreedPanel.bar.ratio==0) end
+assert(NeedForGreedPanel.bar.ratio==0)
 enter("Uldaman")
 check(nil)
 roll("Need","Rex")

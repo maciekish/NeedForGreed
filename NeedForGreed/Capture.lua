@@ -38,8 +38,8 @@ local function location()
     return place or "Unknown zone"
 end
 
-local function newDrop(link, at)
-    local d = {at=at, owner=owner, place=location(), link=link, players={}}
+local function newDrop(link, at, visit)
+    local d = {at=at, visit=visit or false, owner=owner, place=location(), link=link, players={}}
     db[#db+1] = d
     if db ~= NeedForGreedDB then NeedForGreedDB[#NeedForGreedDB+1] = d end
     active[#active+1] = d
@@ -88,6 +88,7 @@ local function fragment(open,done)
     if not done.stamp or not (done.winner or done.allPassed) then return false end
     if done.chatID and done.chatID~=open.chatID then return false end
     if not open.owner or open.owner~=done.owner or open.place~=done.place then return false end
+    if open.visit~=done.visit then return false end
     if math.abs(open.at-done.at)>240 or not sameItem(open.link,done.link) then return false end
     if open.rollID and done.rollID and open.rollID~=done.rollID then return false end
     for name,p in pairs(open.players) do
@@ -129,7 +130,7 @@ local function corroborates(d,e,p)
     return d.hasRoster and p and p.choice==e.choice and (not e.roll or e.roll==p.roll)
 end
 
-local function selectDrop(link, field, at, event, place, key, result)
+local function selectDrop(link, field, at, event, place, key, result, visit)
     if not itemID(link) then return end
     local best, score, copies = nil, nil, 0
     for _, d in ipairs(active) do
@@ -137,7 +138,8 @@ local function selectDrop(link, field, at, event, place, key, result)
         local same = key and key==other
         -- A cached native result can precede START in the same frame.
         local initial = field=="rollID" and observed[d]==at and d.place==place
-        if (same or not key or not other) and sameItem(d.link,link)
+        if (event or d.visit==nil or d.visit==(visit or false))
+            and (same or not key or not other) and sameItem(d.link,link)
             and (same or initial or math.abs(d.at-at)<=(event and 240 or 5)) then
             if same and (event or not d[field]) then return d,false end
             copies = copies+1
@@ -178,7 +180,7 @@ local function selectDrop(link, field, at, event, place, key, result)
         end
     end
     if not best then
-        best = newDrop(link,at)
+        best = newDrop(link,at,visit)
         if place then best.place = place end
     end
     return best, copies > 1
@@ -215,7 +217,7 @@ local function chat(text)
     local e = text and G.parse(text)
     if not e then return end
     e.name = fullName(e.name)
-    local d, overlap = selectDrop(e.link, "chatID", time(), e, nil, e.history)
+    local d, overlap = selectDrop(e.link, "chatID", time(), e, nil, e.history, nil, G.currentVisit)
     if not d then return end
     if d.hasRoster and (overlap or d.winner or d.allPassed) then return end
     d.chatID = e.history or d.chatID
@@ -247,7 +249,7 @@ local function participant(d, p)
     updatePlayer(d, name, choices[known(p.state)], known(p.roll), true, known(p.playerClass))
 end
 
-local function snapshot(encounter, drop, boss, place)
+local function snapshot(encounter, drop, boss, place, visit)
     if not drop then return end
     local link, start, key = known(drop.itemHyperlink), known(drop.startTime), known(drop.lootListKey)
     if not itemID(link) or not start or not key then return end
@@ -265,7 +267,23 @@ local function snapshot(encounter, drop, boss, place)
         local age = math.max(0,api.GetLootHistoryTime()-start)/1000
         -- Ignore expired encounters first encountered after zoning or login.
         if age > 240 then return true end
-        d, overlap = selectDrop(link,"stamp",time()-math.floor(age),nil,place,tostring(key),winner or known(drop.allPassed))
+        local at = time()-math.floor(age)
+        -- Late snapshots can arrive on the far side of a loading screen.
+        -- Match the actual entry/exit interval, not the delivery zone.
+        if not visit or NeedForGreedVisits[visit].started>at then
+            local beforeEntry = visit~=nil
+            visit = nil
+            for i=#NeedForGreedVisits,1,-1 do
+                local v = NeedForGreedVisits[i]
+                if v.owner==owner and v.started<=at then
+                    local outside = v.left or v.ghostAt
+                    if outside and outside>=at then visit,place = i,v.place end
+                    break
+                end
+            end
+            if not visit and beforeEntry then place = "Unknown zone" end
+        end
+        d, overlap = selectDrop(link,"stamp",at,nil,place,tostring(key),winner or known(drop.allPassed),visit)
         if not d.rollID then observed[d] = time() end
         d.link, d.stamp = link, stamp
         native[stamp] = d
@@ -289,21 +307,21 @@ local function snapshot(encounter, drop, boss, place)
     return true
 end
 
-local function scan(encounter, key, _, place)
+local function scan(encounter, key, _, place, visit)
     local info = api.GetInfoForEncounter(encounter)
     local boss = info and known(info.encounterName)
     if key then
-        return snapshot(encounter,api.GetSortedInfoForDrop(encounter,key),boss,place)
+        return snapshot(encounter,api.GetSortedInfoForDrop(encounter,key),boss,place,visit)
     end
     local drops = api.GetSortedDropsForEncounter(encounter) or {}
     local ready = #drops > 0
     for _, drop in ipairs(drops) do
-        if not snapshot(encounter,drop,boss,place) then ready = false end
+        if not snapshot(encounter,drop,boss,place,visit) then ready = false end
     end
     return ready
 end
 
-local function start(id, _, at, place)
+local function start(id, _, at, place, visit)
     local link = known(GetLootRollItemLink(id))
     if not itemID(link) then return end
     for _, d in ipairs(active) do
@@ -311,7 +329,7 @@ local function start(id, _, at, place)
             return true
         end
     end
-    local d = selectDrop(link,"rollID",at,nil,place)
+    local d = selectDrop(link,"rollID",at,nil,place,nil,nil,visit)
     d.rollID = id
     notify(d,d.closedAt or d.winner or d.allPassed)
     return true
@@ -320,11 +338,11 @@ end
 -- Cold item links can outlive one frame. Do not replay a stale callback
 -- after a history clear, or poll indefinitely when the roll has gone away.
 local delays = {.25,.5,1,2,4}
-local function capture(read, id, key, at, place, attempt)
-    if read(id,key,at,place) or not delays[attempt] then return end
+local function capture(read, id, key, at, place, attempt, visit)
+    if read(id,key,at,place,visit) or not delays[attempt] then return end
     local generation = native
     C_Timer.After(delays[attempt],function()
-        if generation == native then capture(read,id,key,at,place,attempt+1) end
+        if generation == native then capture(read,id,key,at,place,attempt+1,visit) end
     end)
 end
 
@@ -333,15 +351,37 @@ end
 local function enterWorld(reload)
     local place, kind, difficulty, _, _, _, _, map = GetInstanceInfo()
     local prefs = NeedForGreedPrefs
-    dungeon = nil
+    local previous = prefs.dungeon and NeedForGreedVisits[prefs.dungeon.visit]
+    dungeon, G.currentVisit = nil, nil
     if kind=="party" and place and place~="" then
         dungeon = prefs.dungeon
         if not dungeon or dungeon.place~=place or dungeon.map~=map or dungeon.difficulty~=difficulty then
             dungeon = {place=place,map=map,difficulty=difficulty,first=#NeedForGreedDB+1,started=time()}
             prefs.dungeon = dungeon
         end
+        local visits = NeedForGreedVisits
+        local record = visits[dungeon.visit]
+        if not record or record.owner~=owner or record.started~=dungeon.started or record.place~=place then
+            dungeon.visit = #visits+1
+            visits[dungeon.visit] = {owner=owner, name=fullName(UnitName("player")),place=place,
+                started=dungeon.started, map=map, difficulty=difficulty}
+            -- Upgrade the one pre-visit run with a known first index.
+            for i=dungeon.first,#NeedForGreedDB do
+                local d = NeedForGreedDB[i]
+                if d.visit==nil and d.place==place and d.owner==owner and d.at>=dungeon.started then
+                    d.visit = dungeon.visit
+                end
+            end
+        end
+        visits[dungeon.visit].ghostAt = nil
+        G.currentVisit = dungeon.visit
     elseif not UnitIsGhost("player") then
         prefs.dungeon = nil
+    elseif previous and previous.owner==owner then
+        previous.ghostAt = previous.ghostAt or time()
+    end
+    if previous and previous.owner==owner and (not prefs.dungeon or NeedForGreedVisits[prefs.dungeon.visit]~=previous) then
+        previous.left = time()
     end
     if reload then
         local here = location()
@@ -360,7 +400,7 @@ function G.dungeonNeeds(me)
     for i=dungeon.first,#NeedForGreedDB do
         local d = NeedForGreedDB[i]
         local p = d.players[me]
-        if d.owner==owner and d.place==dungeon.place and d.at>=dungeon.started
+        if d.owner==owner and d.place==dungeon.place and d.at>=dungeon.started and (d.visit==nil or d.visit==dungeon.visit)
             and d.winner and p and p.choice=="Need" then
             attempts = attempts+1
             if d.winner==me then wins = wins+1 end
@@ -374,6 +414,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent",function(self,event,a,b)
     if event == "PLAYER_LOGIN" then
         NeedForGreedDB = NeedForGreedDB or {}
+        NeedForGreedVisits = NeedForGreedVisits or {}
         db = journal(NeedForGreedDB)
         owner, realm = UnitGUID("player"), GetNormalizedRealmName()
         G.prepareChat()
@@ -391,6 +432,9 @@ events:SetScript("OnEvent",function(self,event,a,b)
         end
         self:RegisterEvent("PLAYER_ENTERING_WORLD")
         self:RegisterEvent("START_LOOT_ROLL")
+        if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("LFG_COMPLETION_REWARD") then
+            self:RegisterEvent("LFG_COMPLETION_REWARD")
+        end
         self:RegisterEvent("CHAT_MSG_LOOT")
         if api and states and api.GetSortedInfoForDrop and api.GetSortedDropsForEncounter
             and api.GetInfoForEncounter and api.GetLootHistoryTime then
@@ -403,8 +447,11 @@ events:SetScript("OnEvent",function(self,event,a,b)
     end
     prune(time())
     if event == "PLAYER_ENTERING_WORLD" then enterWorld(b)
+    elseif event == "LFG_COMPLETION_REWARD" then
+        local v = NeedForGreedVisits[G.currentVisit]
+        if v and not v.completed then v.completed=time(); G.changed() end
     elseif event == "CHAT_MSG_LOOT" then chat(known(a))
-    elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1)
+    elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1,G.currentVisit)
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
         -- Invalidate outstanding retries but retain identities for replays.
         native = {}
@@ -413,6 +460,6 @@ events:SetScript("OnEvent",function(self,event,a,b)
         end
     else
         local key = event == "LOOT_HISTORY_UPDATE_DROP" and b or nil
-        capture(scan,a,key,time(),location(),1)
+        capture(scan,a,key,time(),location(),1,G.currentVisit)
     end
 end)

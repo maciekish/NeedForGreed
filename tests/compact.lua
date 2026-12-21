@@ -22,7 +22,8 @@ local function window(first,last)
             f:GetBottom()<panel.viewport:GetTop()-.01 and f:GetTop()>panel.viewport:GetBottom()+.01 then
             local i=tonumber(sim.G.item(f.data.drop):match("%d+"))
             assert(i<=first and i>=last, "wrong drop: "..i)
-            assert(f.separator:IsShown()==(i~=last),"extra or missing divider at drop "..i)
+            local bottom=NeedForGreedPrefs.drawerDock=="TOP" and first or last
+            assert(f.separator:IsShown()==(i~=bottom),"extra or missing divider at drop "..i)
             count=count+1
         end
     end
@@ -206,3 +207,45 @@ if SwicUI.hasTheme("fms") then
     assert(panel:SetTheme("HUNTER"))
     assert(shortcut:GetLeft()==bar.progressButton:GetLeft())
 end
+
+-- A top dock flips the visual order and wheel direction, not the drop IDs.
+local function dockTest(dock,edge)
+    NeedForGreedPrefs={drawerAnchor=dock,drawerDock=dock,drawerX=0,drawerY=0}
+    sim.load()
+    panel=NeedForGreedPanel
+    SlashCmdList.NEEDFORGREED()
+    tick(1)
+    local vp=panel.viewport
+    local function sequence()
+        local order={}
+        for _,r in ipairs(sim.wow.frames) do
+            if r:IsVisible() and r.data and r.data.drop and r:GetParent()==vp:GetScrollChild()
+                and r:GetBottom()<vp:GetTop()-.01 and r:GetTop()>vp:GetBottom()+.01 then
+                order[#order+1]=r
+            end
+        end
+        table.sort(order,function(a,b) return a:GetTop()>b:GetTop() end)
+        local keys={}
+        for i,r in ipairs(order) do keys[i]=r.data.key end
+        return table.concat(keys," ")
+    end
+    assert(sequence()==edge,dock..": "..sequence())
+    if dock=="TOP" then
+        for i=1,20 do wheel(1) end
+        tick(1)
+        assert(sequence()=="drop10 drop9 drop8",sequence())
+        for i=1,20 do wheel(-1) end
+        tick(1)
+        assert(sequence()==edge)
+        for _,nextDock in ipairs({"BOTTOM","TOP","LEFT","TOP"}) do
+            NeedForGreedPrefs.drawerAnchor,NeedForGreedPrefs.drawerDock=nextDock,nextDock
+            panel:Resize()
+            tick(1)
+            assert(sequence()==(nextDock=="TOP" and edge or "drop1 drop2 drop3"),nextDock..": "..sequence())
+        end
+    end
+end
+for _,edge in ipairs({"LEFT","RIGHT","BOTTOM","CENTER","TOP"}) do
+    dockTest(edge,edge=="TOP" and "drop3 drop2 drop1" or "drop1 drop2 drop3")
+end
+print("PASS latest outer edge and reverse scrollback on the top dock")

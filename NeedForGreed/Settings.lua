@@ -1,8 +1,9 @@
 local _, G = ...
-local UI = SwicUI
+local UI, L = SwicUI, G.L
 local pages = {
     {key="Ledger", name="Ledger"}, {key="Wins", name="Wins"},
     {key="Players", name="Players"}, {key="Lifetime", name="Lifetime"},
+    {key="Dungeons", name="Dungeons"},
     {key="General", name="General", divider=true}, {key="Theme", name="Theme"},
 }
 
@@ -19,7 +20,7 @@ local function themeGroups(db, active, class)
                 local match = auto == (db.classTheme == true and byID[class] ~= nil)
                 local art = match and active == variant.id
                 rows[#rows+1] = {
-                    key=key, label=auto and "Match my class" or theme.name, search=theme.name,
+                    key=key, label=auto and L("Match my class") or L(theme.name), search=theme.name.." "..L(theme.name),
                     preview=theme, variant=variant, variantOn=art, value="",
                     on=art or (match and active == theme.id),
                 }
@@ -42,10 +43,19 @@ function G.settings(db, host, opts, class, book)
     pos.enabled, pos.scalePercent, pos.theme = {drawer=false}, db.scalePercent, host.theme.id
     local f
     local function click(row, group, artistic)
-        if row.preview then
+        if row.language then
+            db.language = row.code
+            G.setLanguage(db.language)
+            f:ResetScroll()
+            f:ResetSearch()
+            host:UpdateCounter(host.bar.expanded)
+            if host:IsShown() and not host:IsClosing() then host:Refresh() end
+            book.redraw()
+        elseif row.preview then
             db.classTheme = row.key == "auto"
             local id = (artistic and row.variant or row.preview).id
             host:SetTheme(id)
+            host:UpdateCounter(host.bar.expanded)
             f:SetTheme(id)
         elseif row.key=="minimap" then
             db.enabled.minimap = not row.on
@@ -56,7 +66,7 @@ function G.settings(db, host, opts, class, book)
         end
     end
     f = UI.new({
-        id="NeedForGreedSettings", title=opts.title, tabs=opts.tabs, logo=opts.logo,
+        id="NeedForGreedSettings", title=opts.title, translate=L, tabs=opts.tabs, logo=opts.logo,
         open=opts.open, select=opts.open, redraw=book.redraw, sidebar=book.select,
         click=click, iconClick=opts.iconClick,
         scaleChanged=function(n) db.scalePercent=n; host:Resize() end,
@@ -68,11 +78,19 @@ function G.settings(db, host, opts, class, book)
         self.foot:SetShown(settings)
         if not settings then return start end
         local general = {key="General", name="General", rows={
-            {key="minimap", label="Minimap button", detail="Left-click for tracker, right-click for settings", on=db.enabled.minimap},
+            {key="minimap", label=L("Minimap button"), detail=L("Left-click for tracker, right-click for settings"), on=db.enabled.minimap},
         }}
+        local languages = {key="Language",name="Language",rows={}}
+        local function language(code,name)
+            local chosen = db.language==code
+            table.insert(languages.rows,{key=code or "autoLanguage",language=true,code=code,
+                label=name,detail=code or G.locale,value="",on=chosen,icon=chosen and "C" or "0"})
+        end
+        language(nil,L("Automatic"))
+        for _,lang in ipairs(G.languages) do language(lang[1],lang[2]) end
         local themes = {key="Theme", name="Theme", children=themeGroups(db, host.theme.id, class)}
-        local groups = query~="" and {general, themes} or key=="Theme" and themes.children or {general}
-        self:Render(groups, {start=start, flat=query=="" and key~="Theme", empty="No matching settings"})
+        local groups = query~="" and {general, languages, themes} or key=="Theme" and themes.children or {general,languages}
+        self:Render(groups, {start=start, empty=L("No matching settings")})
     end
     return f
 end

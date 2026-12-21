@@ -12,6 +12,10 @@ local function win(key)
     assert(r.value:GetText()=="Won" and r.value:GetFont():find("caudex.ttf",1,true))
     color(r.value,1,.82,0)
     assert(not r.tip:find("Iris",1,true))
+    if r.data.drop then
+        assert(r.picture:GetWidth()==26 and r:GetTop()-r.picture:GetTop()==7.5)
+        assert(r.iconButton:GetWidth()==28 and r.iconButton:GetHeight()==28)
+    end
 end
 local function drop(id,name,token)
     local person={playerName=name,playerClass=token,isWinner=true,roll=84,state=0}
