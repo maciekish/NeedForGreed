@@ -1,6 +1,6 @@
 local _, G = ...
 local api = C_LootHistory
-local db, owner, realm
+local db, owner, realm, dungeon
 local classes = {}
 local active, native, observed = {}, {}, {}
 local function known(v)
@@ -311,6 +311,39 @@ local function capture(read, id, key, at, place, attempt)
     end)
 end
 
+-- GetInstanceInfo identifies the map, not a particular visit. Keep the
+-- first raw ledger index per character across /reload and corpse runs.
+local function enterWorld()
+    local place, kind, difficulty, _, _, _, _, map = GetInstanceInfo()
+    local prefs = NeedForGreedPrefs
+    dungeon = nil
+    if kind=="party" and place and place~="" then
+        dungeon = prefs.dungeon
+        if not dungeon or dungeon.place~=place or dungeon.map~=map or dungeon.difficulty~=difficulty then
+            dungeon = {place=place,map=map,difficulty=difficulty,first=#NeedForGreedDB+1,started=time()}
+            prefs.dungeon = dungeon
+        end
+    elseif not UnitIsGhost("player") then
+        prefs.dungeon = nil
+    end
+    G.changed()
+end
+
+function G.dungeonNeeds(me)
+    local wins, attempts = 0, 0
+    if not dungeon then return wins, attempts end
+    for i=dungeon.first,#NeedForGreedDB do
+        local d = NeedForGreedDB[i]
+        local p = d.players[me]
+        if d.owner==owner and d.place==dungeon.place and d.at>=dungeon.started
+            and d.winner and p and p.choice=="Need" then
+            attempts = attempts+1
+            if d.winner==me then wins = wins+1 end
+        end
+    end
+    return wins, attempts, dungeon.place
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent",function(self,event,a,b)
@@ -331,6 +364,7 @@ events:SetScript("OnEvent",function(self,event,a,b)
                 if d.stamp then native[d.stamp] = d end
             end
         end
+        self:RegisterEvent("PLAYER_ENTERING_WORLD")
         self:RegisterEvent("START_LOOT_ROLL")
         self:RegisterEvent("CHAT_MSG_LOOT")
         if api and states and api.GetSortedInfoForDrop and api.GetSortedDropsForEncounter
@@ -343,7 +377,8 @@ events:SetScript("OnEvent",function(self,event,a,b)
         return
     end
     prune(time())
-    if event == "CHAT_MSG_LOOT" then chat(known(a))
+    if event == "PLAYER_ENTERING_WORLD" then enterWorld()
+    elseif event == "CHAT_MSG_LOOT" then chat(known(a))
     elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1)
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
         -- Invalidate outstanding retries but retain identities for replays.

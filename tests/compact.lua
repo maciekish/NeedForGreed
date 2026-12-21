@@ -10,7 +10,7 @@ local function click(text)
     assert(visible(function(f) return f.text==text end),text):GetParent():Click()
 end
 local function add(i)
-    db[#db+1] = {at=sim.clock+i,place="Uldaman",link="|Hitem:"..i.."|h[Drop "..i.."]|h",
+    db[#db+1] = {at=sim.clock+i,place=sim.zone,owner=UnitGUID("player"),link="|Hitem:"..i.."|h[Drop "..i.."]|h",
         winner="Iris-Forever",players={["Iris-Forever"]={choice="Need",roll=95}}}
     sim.G.changed()
     sim.flush()
@@ -72,7 +72,7 @@ for _=1,24 do wheel(-1) end
 tick(.6)
 window(8,6)
 local book = NeedForGreedSettingsPanel
-assert(panel.bar.expanded and visible(function(f) return f.text=="10 / 10" end))
+assert(panel.bar.expanded and visible(function(f) return f.text=="15 / 15" end))
 assert(visible(function(f) return f.text=="8–10 of 10" end))
 sim.shift=true
 click("Drop 6")
@@ -134,7 +134,7 @@ for _,dock in ipairs({"LEFT","RIGHT","TOP","BOTTOM","CENTER"}) do
     -- here; tests/header.lua verifies the rendered result on newer builds.
     local setProgress=panel.SetProgress
     function panel:SetProgress(state,expanded)
-        assert(state.hideProgress and state.total==10 and state.missing==0)
+        assert(state.hideProgress and state.total==15 and state.missing==0)
         return setProgress(self,state,expanded)
     end
     assert(bar:IsShown() and not panel:IsShown() and not bar.expanded)

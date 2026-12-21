@@ -49,7 +49,8 @@ function GetNormalizedRealmName() return "Forever" end
 function UnitGUID() return sim.owner or "Player-01" end
 function UnitName() return "Iris" end
 function UnitClass() return "Hunter", sim.class or "HUNTER" end
-function GetInstanceInfo() return sim.zone,sim.kind or "party" end
+function UnitIsGhost() return sim.ghost end
+function GetInstanceInfo() return sim.zone,sim.kind or "party",sim.difficulty,nil,nil,nil,nil,sim.map end
 function GetRealZoneText() return "Westfall" end
 function issecretvalue(v) return v==sim.secret end
 function GetLootRollItemLink(id) return sim.links[id] end
@@ -80,6 +81,8 @@ function sim.load()
     wow.loadAddon(root.."/SwicUI","SwicUI")
     sim.G=wow.loadAddon("NeedForGreed","NeedForGreed")
     sim.fire("PLAYER_LOGIN")
+    sim.fire("PLAYER_ENTERING_WORLD",true,false)
+    sim.flush()
 end
 sim.load()
 return sim

@@ -24,11 +24,14 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   restarts that minute. Open the drawer yourself and it stays open, even if
   you just closed a timed drawer.
 * **Open journal** or **/nfg journal** opens the full history. Click any
-  recent drop to inspect it without moving the tracker. The header counts
-  your wins over decided Need and Greed attempts in those ten drops. Click
-  that counter to open the journal, even with the drawer collapsed.
-  On older SwicUI builds, the countdown temporarily replaces the count
-  with seconds remaining out of 60.
+  recent drop to inspect it without moving the tracker.
+* The header shows **your Need wins / decided Need rolls** for this dungeon
+  visit, even after the drops scroll out of the last ten. With the latest
+  SwicUI it starts at 0/0 and hides outside dungeons. Greed, passes and
+  pending rolls never count. Click the fraction to open the journal.
+  Reloading or running back as a ghost keeps the count. Leaving normally
+  starts a fresh count on your next visit. On older SwicUI builds, the
+  countdown temporarily replaces the count with seconds remaining out of 60.
 * Use the gear, right-click the minimap die or type **/nfg settings** for
   preferences. Escape clears a focused search without closing either window.
 
@@ -36,6 +39,8 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
 
 * **Ledger** — each observed group roll, newest first. Click an item for
   participant choices, actual rolls when reported, winner, losses and passes.
+  The item icon shows a die for a Need winner or a gold coin for Greed.
+  No badge appears until the winning choice is known.
   Item names use WoW’s rarity colors in both the drawer and journal.
   Light themes add a thin outline to item names and colored winners.
   Hover the icon for WoW's item tooltip, or the rest of the row for the

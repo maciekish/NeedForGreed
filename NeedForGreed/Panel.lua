@@ -89,6 +89,11 @@ local function itemColor(link)
     end
 end
 
+local rollIcons = {
+    Need="Interface\\Buttons\\UI-GroupLoot-Dice-Up",
+    Greed="Interface\\Buttons\\UI-GroupLoot-Coin-Up",
+}
+
 local function itemRow(d,index,compact)
     local label, id = G.item(d)
     local winner = d.winner
@@ -126,6 +131,7 @@ local function itemRow(d,index,compact)
     return {key="drop"..index, drop=d, label=label, name=fit(label,room,"name",nil,host),
         detail=fit(line,room,"detail",nil,host), value=value,
         color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
+        badgeTexture=winner and rollIcons[d.players[winner].choice],
         texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
         tip=tip.."\n"..(not compact and selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link")}
 end
@@ -235,6 +241,17 @@ local function dressRows(panel)
                 r.meter:SetWidth(math.max(1,224*math.min(data.score,100)/100))
                 r.meter:Show()
             elseif r.meter then r.meter:Hide() end
+            -- Released SwicUI versions predate row badges. Use their icon
+            -- button as the parent so non-item rows also hide the texture.
+            if data.badgeTexture and not r.pictureBadge and not r.lootBadge then
+                r.lootBadge = r.iconButton:CreateTexture(nil,"OVERLAY")
+                r.lootBadge:SetSize(17,17)
+                r.lootBadge:SetPoint("CENTER",r.iconButton,"CENTER",9,-10)
+            end
+            if r.lootBadge then
+                if data.badgeTexture then r.lootBadge:SetTexture(data.badgeTexture) end
+                r.lootBadge:SetShown(not not data.badgeTexture)
+            end
             local red,green,blue
             if data.drop then
                 r.iconButton:SetScript("OnEnter",hoverItem)
@@ -342,17 +359,11 @@ local function trackerControls()
     end
     function tracker:UpdateCounter(expanded)
         if deadline and not self.bar.SetMeter then return end
-        local attempts, wins = 0, 0
-        for i=#db,math.max(1,#db-9),-1 do
-            local d = db[i]
-            local p = d.players[me]
-            if p and d.winner and (p.choice=="Need" or p.choice=="Greed") then
-                attempts = attempts+1
-                if d.winner==me then wins = wins+1 end
-            end
-        end
+        local wins, attempts, place = G.dungeonNeeds(me)
+        local visible = place and (attempts>0 or self.bar.SetMeter)
+        local tip = visible and (place.."\nYour Need wins / decided Need rolls this run. Click for the full journal.") or nil
         self:SetProgress({total=attempts,missing=attempts-wins,hideProgress=true,
-            progressTip="Your wins / decided Need and Greed rolls in the latest 10 drops. Click for the full journal."},expanded)
+            showEmpty=place~=nil,progressTip=tip},expanded)
         if deadline then countdown(math.max(0,deadline-GetTime())) end
     end
     function tracker:Refresh()

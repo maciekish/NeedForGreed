@@ -16,6 +16,18 @@ def resolve(path):
     return original(path)
 preview.asset=resolve
 
+# Native buttons come from the client, not the addon. Use the existing
+# offline fixtures unless local exports of the native PNGs are available.
+source=preview.texture_source
+def texture_source(name):
+    if isinstance(name,str) and name.startswith(r"Interface\Buttons\UI-GroupLoot-"):
+        buttons=os.getenv("WOW_BUTTONS")
+        if buttons:
+            return Image.open(Path(buttons)/(name.split("\\")[-1]+".PNG"))
+        name=r"Interface\AddOns\NeedForGreed\Dice" if "Dice" in name else r"Interface\Icons\inv_misc_coin_01"
+    return source(name)
+preview.texture_source=texture_source
+
 # Approximate WoW's thin native OUTLINE at one output pixel.
 plain_label = preview.label
 def label(frame, size, zoom, alpha, warnings):
@@ -52,7 +64,7 @@ end
 local qualities = {2,3,4,1,2,0,1,2,3,5,4,6}
 local drops = {}
 for i,title in ipairs(items) do
-    local d={at=1797794000-300*i,place='The Deadmines',players={},
+    local d={owner=UnitGUID('player'),at=1797794000-300*i,place='The Deadmines',players={},
         link='|cnIQ'..qualities[i]..':|Hitem:'..(5100+i)..'|h['..title..']|h|r'}
     local winner = i==2 and 1 or i%5+1
     local winType = i%3==0 and 'Greed' or 'Need'
@@ -66,6 +78,7 @@ end
 function scene(theme,view,zoom)
     NeedForGreedDB = (view=='empty' or view=='new') and {} or drops
     NeedForGreedPrefs = {theme=theme,enabled={drawer=false,minimap=false},scalePercent=75}
+    NeedForGreedPrefs.dungeon={place=sim.zone,first=1,started=drops[1].at}
     if view=='Lifetime' or view=='picker' then
         NeedForGreedPrefs.favorites={'Fenn-Forever','Dusk-Forever'}
     end

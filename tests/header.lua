@@ -2,7 +2,7 @@
 local sim=dofile("tests/client.lua")
 local me,other = "Iris-Forever","Fenn-Forever"
 for i=1,10 do
-    NeedForGreedDB[i]={link="|cnIQ3:|Hitem:"..i.."|h[Ring]|h|r",place="Uldaman",at=sim.clock,
+    NeedForGreedDB[i]={link="|cnIQ3:|Hitem:"..i.."|h[Ring]|h|r",place=sim.zone,owner=UnitGUID("player"),at=sim.clock,
         players={[me]={choice="Need",roll=i<=3 and 98 or 17},[other]={choice="Need",roll=65}},
         winner=i<=3 and me or other}
 end
@@ -20,11 +20,12 @@ local function check(panel)
             end
         end
     end
-    assert(bar.progressButton:IsVisible() and bar.progressButton.tip:find("wins"))
+    assert(bar.progressButton:IsVisible() and bar.progressButton.tip:find("Need wins") and bar.progressButton.tip:find(sim.zone))
     assert(bar.side and labels["3"] and labels["10"] or not bar.side and labels["3 / 10"])
 end
 for _,dock in ipairs({"BOTTOM","TOP","LEFT","RIGHT","CENTER"}) do
     NeedForGreedPrefs={drawerAnchor=dock,drawerDock=dock,drawerX=0,drawerY=0,theme="HUNTER"}
+    NeedForGreedPrefs.dungeon={place=sim.zone,first=1,started=sim.clock}
     sim.load()
     local panel=NeedForGreedPanel
     for _,theme in ipairs(SwicUI.themes) do
@@ -42,5 +43,29 @@ for _,dock in ipairs({"BOTTOM","TOP","LEFT","RIGHT","CENTER"}) do
             check(panel)
         end
     end
+    sim.kind="none"
+    sim.fire("PLAYER_ENTERING_WORLD",false,false)
+    sim.flush()
+    assert(not panel.bar.progressButton:IsVisible())
+    for _,f in ipairs(sim.wow.frames) do
+        local parent=f:GetParent()
+        if parent and (parent==panel.bar or parent:GetParent()==panel.bar) and f:IsVisible() then
+            assert(not (f.kind=="FontString" and (f:GetText() or ""):find("%d")),"visible empty dungeon counter: "..(f.text or ""))
+        end
+    end
+    sim.kind="party"
+    sim.fire("PLAYER_ENTERING_WORLD",false,false)
+    sim.flush()
+    local zeros=0
+    for _,f in ipairs(sim.wow.frames) do
+        local parent=f:GetParent()
+        if parent and (parent==panel.bar or parent:GetParent()==panel.bar) and f:IsVisible()
+            and (f.text=="0 / 0" or f.text=="0") then zeros=zeros+1 end
+    end
+    assert(zeros==(panel.bar.side and 2 or 1),"new run did not reset to zero")
+    assert(panel.bar.progressButton:IsVisible(),"0 / 0 should still open the journal")
+    panel.bar.progressButton:Click()
+    assert(NeedForGreedSettingsPanel:IsShown())
+    NeedForGreedSettingsPanel:Hide()
 end
 print("PASS clickable 3/10 without progress on all themes and docks, expanded, refreshed and collapsed")
