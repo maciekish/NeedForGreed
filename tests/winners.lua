@@ -49,13 +49,19 @@ assert(GameTooltip.hyperlink==mine)
 SlashCmdList.NEEDFORGREED("wins")
 win("drop1")
 assert(not GameTooltip:IsShown())
+for _,f in ipairs(sim.wow.frames) do
+    if f:IsVisible() and f.data and f.data.drop and f:GetParent()==NeedForGreedSettingsPanel.viewport:GetScrollChild() then
+        assert(f.data.drop.winner=="Iris-Forever","other realm leaked into Wins")
+    end
+end
+SlashCmdList.NEEDFORGREED("ledger")
 row("drop2").iconButton:Click()
 color(row("drop0").value,.25,.78,.92)
 color(row("roll1").name,.25,.78,.92)
 color(row("roll2").value,.25,.78,.92)
 assert(row("roll2").value:GetText()=="Iris-Other")
 sim.load()
-SlashCmdList.NEEDFORGREED("wins")
+SlashCmdList.NEEDFORGREED("ledger")
 color(row("drop2").value,.25,.78,.92)
 local link=drop(3,"Dusk",sim.secret)
 local fresh=row("drop1")

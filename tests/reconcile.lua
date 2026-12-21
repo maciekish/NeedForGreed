@@ -21,7 +21,7 @@ local function check(n)
     SlashCmdList.NEEDFORGREED("ledger")
     local count=0
     for _,f in ipairs(sim.wow.frames) do
-        if f:IsVisible() and f.data and f.data.drop then count=count+1 end
+        if f:IsVisible() and f.data and f.data.drop and f:GetParent()==NeedForGreedSettingsPanel.viewport:GetScrollChild() then count=count+1 end
     end
     assert(count==n,("expected %d drops, saw %d"):format(n,count))
 end

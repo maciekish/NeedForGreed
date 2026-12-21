@@ -22,6 +22,7 @@ local function window(first,last)
             f:GetBottom()<panel.viewport:GetTop()-.01 and f:GetTop()>panel.viewport:GetBottom()+.01 then
             local i=tonumber(sim.G.item(f.data.drop):match("%d+"))
             assert(i<=first and i>=last, "wrong drop: "..i)
+            assert(f.separator:IsShown()==(i~=last),"extra or missing divider at drop "..i)
             count=count+1
         end
     end
@@ -61,6 +62,8 @@ tick(.016)
 assert(vp:GetVerticalScroll()>start)
 tick(.6)
 local rest=vp:GetVerticalScroll()
+assert(visible(function(f) return f.data and f.data.key=="drop3" end).separator:IsShown(),
+    "missing separator between the third and fourth rows")
 assert(rest>start and rest<height and not panel.body:GetScript("OnUpdate"),"snapped to a whole row")
 wheel(-1)
 tick(.01)

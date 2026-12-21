@@ -103,6 +103,7 @@ local rollIcons = {
     Greed="Interface\\Buttons\\UI-GroupLoot-Coin-Up",
 }
 
+local tallySize, tallyGap = 40, 3
 local function itemRow(d,index,compact)
     local label, id = G.item(d)
     local winner = d.winner
@@ -132,15 +133,25 @@ local function itemRow(d,index,compact)
     -- Standalone SwicUI rows let short readouts return space to the label.
     local host = compact and tracker or panel
     local m = host.theme.metrics
+    local pending
+    if summary=="Unresolved" and not winner and not d.allPassed then
+        pending = {Need=0,Greed=0}
+        for name,p in pairs(d.players) do
+            if name~=me and pending[p.choice] then pending[p.choice] = pending[p.choice]+1 end
+        end
+        summary = ""
+    end
     local value = fit(summary,m.valueWidth-5,"value",nil,host)
     local reserved = math.max(46,math.ceil(measure:GetUnboundedStringWidth())+4)
+    if pending then reserved = 2*tallySize+tallyGap end
     local room = compact and m.width-m.padding-m.rowText-reserved-12 or m.width-180
-    return {key="drop"..index, drop=d, label=label, name=fit(label,room,"name",nil,host),
+    return {key="drop"..index, drop=d, pending=pending, label=label, name=fit(label,room,"name",nil,host),
         detail=fit(line,room,"detail",nil,host), value=value,
         color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
         badgeTexture=winner and rollIcons[d.players[winner].choice],
         texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
-        tip="#"..id.."  ·  "..details(d),
+        tip="#"..id.."  ·  "..details(d)..
+            (pending and "\nCounts show other players only. Your roll is excluded." or ""),
         hint=not compact and selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link"}
 end
 
@@ -266,6 +277,42 @@ local function undress(host)
     if row and row.normalEnter and row.data then return row,row.data.drop end
 end
 
+-- Crop the transparent padding below Blizzard's buttons so each count
+-- sits on the face of its icon. The row keeps its normal mouse target.
+local function tally(row,kind,x,height)
+    local image = row:CreateTexture(nil,"ARTWORK")
+    image:SetTexture(rollIcons[kind])
+    image:SetTexCoord(0,1,0,height/32)
+    image:SetSize(tallySize,tallySize*height/32)
+    image:SetPoint("CENTER",row,"RIGHT",-x,0)
+    local text = row:CreateFontString(nil,"OVERLAY")
+    text:SetAllPoints(image)
+    text:SetJustifyH("CENTER")
+    text:SetJustifyV("MIDDLE")
+    text:SetTextColor(1,1,1)
+    return {icon=image,text=text}
+end
+
+local function showChoices(r,counts,padding)
+    if not r.tallies then
+        if not counts then return end
+        local x = padding+tallySize/2
+        r.tallies = {Need=tally(r,"Need",x+tallySize+tallyGap,29),Greed=tally(r,"Greed",x,25)}
+    end
+    for kind,part in pairs(r.tallies) do
+        if counts then
+            local n = counts[kind]
+            local size = PixelUtil.GetNearestPixelSize(n<10 and 21 or 17,r:GetEffectiveScale(),1)
+            part.text:SetFont(bold,size,"OUTLINE")
+            part.text:SetText(tostring(n))
+            part.icon:SetAlpha(n==0 and .38 or 1)
+            part.text:SetAlpha(n==0 and .72 or 1)
+        end
+        part.icon:SetShown(counts~=nil)
+        part.text:SetShown(counts~=nil)
+    end
+end
+
 local function dressRows(panel,hovered,drop)
     -- Preserve WoW's colors. Bright links, gold and class names need a
     -- thin dark edge on light backgrounds, not a different shade.
@@ -274,6 +321,7 @@ local function dressRows(panel,hovered,drop)
     for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
+            showChoices(r,data.pending,panel.theme.metrics.padding)
             if data.score and data.score>0 then
                 if not r.meter then r.meter = panel.ui.fill(r,46,39,1,2,c.mint) end
                 r.meter:SetWidth(math.max(1,224*math.min(data.score,100)/100))
@@ -358,12 +406,19 @@ local function trackerControls()
         return math.min(math.floor(position),math.max(0,total-3))
     end
     local function offset()
-        tracker.viewport:SetVerticalScroll((position-base())*m.rowHeight)
+        local viewport = tracker.viewport
+        local scroll = (position-base())*m.rowHeight
+        viewport:SetVerticalScroll(scroll)
+        -- The fourth row is a scrolling buffer, not another visible row.
+        local bottom = math.min(scroll+viewport:GetHeight(),viewport:GetScrollChild():GetHeight())
+        for _,row in ipairs({viewport:GetScrollChild():GetChildren()}) do
+            if row.separator and row:IsShown() then row.separator:SetShown(row.bottom<bottom-2) end
+        end
     end
     -- The frame and scroll child already animate independently. Only the
     -- header ticks during a temporary opening, using an absolute deadline.
     local duration = 60
-    local deadline, lastSecond, nextPaint
+    local automatic, deadline, lastSecond, nextPaint
     local function countdown(left)
         if tracker.bar.SetMeter then
             tracker.bar:SetMeter(left/duration)
@@ -375,6 +430,7 @@ local function trackerControls()
         end
     end
     function tracker:CancelCountdown()
+        automatic = nil
         if not deadline then return end
         deadline, lastSecond = nil, nil
         self.bar:SetScript("OnUpdate",nil)
@@ -392,9 +448,19 @@ local function trackerControls()
             countdown(deadline-now)
         end
     end
-    function tracker:RollFinished()
-        if not self:IsShown() or self:IsClosing() then open(1)
-        elseif not deadline then return end
+    function tracker:RollChanged(event)
+        if not self:IsShown() or self:IsClosing() then
+            open(1)
+            automatic = true
+        elseif not automatic then return end
+        if event=="pending" then
+            if deadline then
+                self:CancelCountdown()
+                self:UpdateCounter(true)
+                automatic = true
+            end
+            return
+        end
         local now = GetTime()
         deadline, nextPaint = now+duration, now+.05
         self.bar:SetScript("OnUpdate",tick)
@@ -587,7 +653,7 @@ local function controls()
     help = u.button(bar,W-44,8,30,30)
     u.symbol(help,"I",3,3,24,24,"status",c.gold)
     help.title = "Search the entire journal"
-    help.tip = "Combine words: Iris need lost\nItem name or #ID, player, dungeon, boss, date\nRange: from:2026-12-01 to:2026-12-20\nWins searches winners. Players uses matching rolls."
+    help.tip = "Combine words: Iris need lost\nItem name or #ID, player, dungeon, boss, date\nRange: from:2026-12-01 to:2026-12-20\nWins shows your character only. Players uses matching rolls."
     search:SetScript("OnTextChanged",function()
         if refreshing or not panel:IsShown() then return end
         page = 1
@@ -687,12 +753,12 @@ local function summary(lifetime)
         local pinned = favoriteIndex(person)
         action(2,"pin",pinned and "Remove favorite" or #favorites<2 and "Add favorite" or "Favorites full",
             pinned,#favorites>=2 and not pinned and "Free a slot in Lifetime." or "Manage this player in Lifetime.")
-    elseif not person and view~="Players" then
-        action(2,"mine",mine and (view=="Wins" and "My wins" or "My rolls") or "All players",mine,
+    elseif not person and view=="Ledger" then
+        action(2,"mine",mine and "My rolls" or "All players",mine,
             "Switch between your character and everyone.")
     end
     if person or view~="Players" then
-        action(3,"reverse",reverse and "Oldest first" or "Newest first",reverse,"Reverse the order of drops.")
+        action(not person and view=="Wins" and 2 or 3,"reverse",reverse and "Oldest first" or "Newest first",reverse,"Reverse the order of drops.")
     end
 end
 
@@ -720,7 +786,7 @@ draw = function()
         total = 1+#favorites
     else
         results = editing and G.candidates(db,me,favorites,query)
-            or G.query(db,mode,query,person or mine and me,today and date("%Y-%m-%d",time()),reverse)
+            or G.query(db,mode,query,person or (mode=="Wins" or mine) and me,today and date("%Y-%m-%d",time()),reverse)
         total = #results
         pages = math.max(1,math.ceil(total/size))
         page = math.max(1,math.min(pages,page))
@@ -738,7 +804,7 @@ draw = function()
     local subtitle = lifetime and "Lifetime wins and losses" or editing and ("Favorites  ·  "..#favorites.."/2")
         or selected and ((#rows-1).." participants") or person and short(person)
         or #stack>0 and ("Item history  ·  "..query)
-        or view=="Players" and "Win rates by player" or view=="Wins" and "Winner journal" or "Group loot journal"
+        or view=="Players" and "Win rates by player" or view=="Wins" and "Your wins" or "Group loot journal"
     local top = panel:ShowSection(view,fit(subtitle,420,"subtitle"))
     summary(lifetime)
     manage.caption:SetText("Edit favorites  ·  "..#favorites.."/2")
@@ -765,8 +831,8 @@ draw = function()
 end
 
 local queued
-function G.changed(completed)
-    if completed then tracker:RollFinished() end
+function G.changed(event)
+    if event then tracker:RollChanged(event) end
     if queued then return end
     queued = true
     C_Timer.After(.15,function()

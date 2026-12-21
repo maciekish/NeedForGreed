@@ -3,6 +3,7 @@ local api = C_LootHistory
 local db, owner, realm, dungeon
 local classes = {}
 local active, native, observed = {}, {}, {}
+local waiting = {}
 local function known(v)
     if not (issecretvalue and issecretvalue(v)) then return v end
 end
@@ -50,7 +51,7 @@ end
 local function prune(now)
     for i=#active,1,-1 do
         if active[i].at + 240 < now then
-            observed[active[i]] = nil
+            observed[active[i]], waiting[active[i]] = nil, nil
             table.remove(active,i)
         end
     end
@@ -194,6 +195,22 @@ local function updatePlayer(d, name, choice, roll, authoritative, class)
     if roll and roll > 0 and (authoritative or not p.roll) then p.roll = roll end
 end
 
+-- Only live events hold the drawer open. Never count old unfinished ledger
+-- rows, and don't reopen a manually dismissed roll for each new vote.
+local function notify(d,resolved)
+    local event
+    if not resolved then
+        if d.winner or d.allPassed then
+            waiting[d] = nil
+            event = next(waiting) and "pending" or "finished"
+        elseif not waiting[d] then
+            waiting[d] = true
+            event = "pending"
+        end
+    end
+    G.changed(event)
+end
+
 local function chat(text)
     local e = text and G.parse(text)
     if not e then return end
@@ -209,7 +226,7 @@ local function chat(text)
         elseif e.action == "all" then d.allPassed = true end
         if d.winner or d.allPassed then d.closedAt = d.closedAt or time() end
     end
-    G.changed(not resolved and (d.winner or d.allPassed))
+    notify(d,resolved)
 end
 
 local states = Enum.EncounterLootDropRollState
@@ -268,7 +285,7 @@ local function snapshot(encounter, drop, boss, place)
         d.winner, d.allPassed = winner, not winner or nil
         d.closedAt = d.closedAt or time()
     end
-    G.changed(not resolved and (d.winner or d.allPassed))
+    notify(d,resolved)
     return true
 end
 
@@ -296,7 +313,7 @@ local function start(id, _, at, place)
     end
     local d = selectDrop(link,"rollID",at,nil,place)
     d.rollID = id
-    G.changed()
+    notify(d,d.closedAt or d.winner or d.allPassed)
     return true
 end
 
@@ -313,7 +330,7 @@ end
 
 -- GetInstanceInfo identifies the map, not a particular visit. Keep the
 -- first raw ledger index per character across /reload and corpse runs.
-local function enterWorld()
+local function enterWorld(reload)
     local place, kind, difficulty, _, _, _, _, map = GetInstanceInfo()
     local prefs = NeedForGreedPrefs
     dungeon = nil
@@ -326,7 +343,15 @@ local function enterWorld()
     elseif not UnitIsGhost("player") then
         prefs.dungeon = nil
     end
-    G.changed()
+    if reload then
+        local here = location()
+        for _,d in ipairs(active) do
+            if d.place==here and not (d.winner or d.allPassed or d.closedAt) then
+                waiting[d] = true
+            end
+        end
+    end
+    G.changed(reload and next(waiting) and "pending")
 end
 
 function G.dungeonNeeds(me)
@@ -377,7 +402,7 @@ events:SetScript("OnEvent",function(self,event,a,b)
         return
     end
     prune(time())
-    if event == "PLAYER_ENTERING_WORLD" then enterWorld()
+    if event == "PLAYER_ENTERING_WORLD" then enterWorld(b)
     elseif event == "CHAT_MSG_LOOT" then chat(known(a))
     elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1)
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then

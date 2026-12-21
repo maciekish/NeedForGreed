@@ -19,10 +19,11 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   chevron or the minimap die. Drag the header to any screen edge to dock
   it, or away from the edges to float. Scroll smoothly through the last
   ten drops, three at a time on screen.
-* When a winner is confirmed or everyone passes, a closed drawer opens for
-  **60 seconds**. The header bar drains as it counts down. A new result
-  restarts that minute. Open the drawer yourself and it stays open, even if
-  you just closed a timed drawer.
+* New rolls open a closed drawer. The die shows how many other players chose
+  **Need**, and the coin shows **Greed**, even before scores arrive.
+  The **60-second** countdown starts only when the last roll has a winner
+  or everyone passes. A new roll stops the countdown; a new result restarts
+  it. A drawer you opened yourself stays open.
 * Click the **book** in the header or type **/nfg journal** to open the full
   history, even with the drawer collapsed. Click any recent drop to inspect it.
 * The header shows **your Need wins / decided Need rolls** for this dungeon
@@ -55,7 +56,7 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   and oldest first. Select **Item history** for every drop of the same item ID.
   Step through adjacent drops or click a participant to see their history.
   Back restores the previous search, page and scroll position.
-* **Wins** — confirmed winners only. Search a name to see what they won.
+* **Wins** — only confirmed wins by your current character, across all dates.
 * **Players** — Need, Greed and combined rates. Hover for the actual
   wins/attempts and passes. Click for matching drops and a shortcut to add or remove a favorite.
 * **Lifetime** — type /nfg lifetime or open the Lifetime section. Your current

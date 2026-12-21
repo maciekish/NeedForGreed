@@ -113,8 +113,6 @@ function scene(theme,view,zoom)
         elseif view=='rolls' or view=='player' then
             local key=view=='rolls' and 'drop1' or 'Fenn-Forever'
             sim.wow.find(function(b) return b.data and b.data.key==key end):Click()
-        elseif view=='Wins' then
-            sim.wow.find(function(b) return b.kind=='EditBox' end):SetText('Fenn')
         end
     end
     return sim.wow.frames
