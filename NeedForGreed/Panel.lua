@@ -102,6 +102,7 @@ end
 local rollIcons = {
     Need="Interface\\Buttons\\UI-GroupLoot-Dice-Up",
     Greed="Interface\\Buttons\\UI-GroupLoot-Coin-Up",
+    Pass="Interface\\Buttons\\UI-GroupLoot-Pass-Up",
 }
 
 local tallySize, tallyGap = 40, 3
@@ -141,7 +142,7 @@ local function itemRow(d,index,compact)
     local m = host.theme.metrics
     local pending
     if summary=="Unresolved" and not winner and not d.allPassed then
-        pending = {Need=0,Greed=0}
+        pending = {Need=0,Greed=0,Pass=0}
         for name,p in pairs(d.players) do
             if name~=me and pending[p.choice] then pending[p.choice] = pending[p.choice]+1 end
         end
@@ -153,12 +154,13 @@ local function itemRow(d,index,compact)
     local value = fit(summary,limit-5,"value",nil,host)
     local reserved = math.max(46,math.ceil(measure:GetUnboundedStringWidth())+4)
     if personal then reserved = m.valueWidth end
-    if pending then reserved = 2*tallySize+tallyGap end
-    local room = compact and m.width-m.padding-m.rowText-reserved-12 or m.width-180
+    if pending then reserved = 3*tallySize + 2*tallyGap end
+    local room = (compact or pending) and m.width-m.padding-m.rowText-reserved-12 or m.width-180
+    local winningChoice = winner and d.players[winner].choice
     return {key="drop"..index, drop=d, pending=pending, label=label, name=fit(label,room,"name",nil,host),
         detail=fit(line,room,"detail",nil,host), value=value,
         color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
-        badgeTexture=winner and rollIcons[d.players[winner].choice],
+        badgeTexture=winningChoice~="Pass" and rollIcons[winningChoice],
         textHeightIcon=true, texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
         tip="#"..id.."  ·  "..details(d)..
             (pending and "\n"..L("Counts show other players only. Your roll is excluded.") or ""),
@@ -346,7 +348,12 @@ local function showChoices(r,counts,padding)
     if not r.tallies then
         if not counts then return end
         local x = padding+tallySize/2
-        r.tallies = {Need=tally(r,"Need",x+tallySize+tallyGap,29),Greed=tally(r,"Greed",x,25)}
+        local step = tallySize+tallyGap
+        r.tallies = {
+            Need=tally(r,"Need",x+2*step,29),
+            Greed=tally(r,"Greed",x+step,25),
+            Pass=tally(r,"Pass",x,32),
+        }
     end
     local shift = 2*PixelUtil.GetPixelToUIUnitFactor()/r:GetEffectiveScale()
     for kind,part in pairs(r.tallies) do
@@ -384,6 +391,9 @@ local function dressRows(panel,hovered,drop)
                 r.iconButton:SetPoint("TOPLEFT",x,-6.5)
                 r.iconButton:SetSize(28,28)
             end
+            -- Roll buttons are transparent, not square item portraits.
+            -- SwicUI restores the border on the next paint of a pooled row.
+            if data.participant and r.pictureBorder then r.pictureBorder:Hide() end
             showChoices(r,data.pending,panel.theme.metrics.padding)
             if data.score and data.score>0 then
                 if not r.meter then r.meter = panel.ui.fill(r,46,39,1,2,c.mint) end

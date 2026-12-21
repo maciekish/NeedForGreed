@@ -2,7 +2,7 @@
 import os
 import sys
 from pathlib import Path
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 sys.path.insert(0,str((Path(os.getenv('PREFLIGHT_DIR','../Preflight'))/'tools').resolve()))
 import preview
 from preview import LuaRuntime, measure, render
@@ -28,6 +28,12 @@ def texture_source(name):
         buttons=os.getenv("WOW_BUTTONS")
         if buttons:
             return Image.open(Path(buttons)/(name.split("\\")[-1]+".PNG"))
+        if "Pass" in name:
+            symbol=Image.new("RGBA",(32,32))
+            draw=ImageDraw.Draw(symbol)
+            draw.ellipse((3,3,28,28),outline="#e2201c",width=3)
+            draw.line((7,7,24,24),fill="#e2201c",width=3)
+            return symbol
         name=r"Interface\AddOns\NeedForGreed\Dice" if "Dice" in name else r"Interface\Icons\inv_misc_coin_01"
     if isinstance(name,str) and name.startswith(r"Interface\LFGFrame\LFGICON-"):
         folder=os.getenv("WOW_PORTRAITS")
@@ -110,6 +116,7 @@ function scene(theme,view,zoom)
             row.players={["Iris-Forever"]={class="HUNTER",choice=k==1 and "Pass" or k==2 and "Need" or "Greed",roll=k>1 and 39 or nil},
                 [hunter]={class="HUNTER",choice=k==3 and "Greed" or "Need",roll=k>1 and 98-k or nil},
                 ["Fenn-Forever"]={class="MAGE",choice="Greed",roll=k>1 and 61 or nil},
+                ["Pip-Forever"]={class="WARRIOR",choice="Pass"},
                 ["Dusk-Forever"]={class="DRUID",choice="Greed",roll=k>1 and 84 or nil}}
             row.winner=k>1 and hunter or nil
             sample[13-k]=row

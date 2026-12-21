@@ -21,7 +21,8 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   ten drops, three at a time on screen. Newest is at the top
   unless docked to the top edge, where the newest row is at the bottom.
 * New rolls open a closed drawer. The die shows how many other players chose
-  **Need**, and the coin shows **Greed**, even before scores arrive.
+  **Need**, the coin shows **Greed**, and the red symbol shows **Pass**.
+  These counts exclude you and update even before scores arrive.
   With zero votes the corresponding icon is dimmed and has no number.
   The **60-second** countdown starts only when the last roll has a winner
   or everyone passes. A new roll stops the countdown; a new result restarts
