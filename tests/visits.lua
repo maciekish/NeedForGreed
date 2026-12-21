@@ -28,6 +28,9 @@ assert(first.visit and db[2].visit==first.visit and #NeedForGreedVisits==1)
 first.at=sim.clock+2
 sim.clock=sim.clock+20
 enter("Westfall","none")
+INSTANCE_RESET_SUCCESS="%s has been reset."
+sim.fire("CHAT_MSG_SYSTEM",name.." has been reset.")
+INSTANCE_RESET_SUCCESS=nil
 enter(name)
 drop(3)
 assert(db[3].visit~=first.visit and #NeedForGreedVisits==2)

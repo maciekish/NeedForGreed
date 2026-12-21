@@ -6,6 +6,7 @@
 ## X-Curse-Project-ID: 1892824
 ## Version: 1.1.0
 ## Dependencies: SwicUI
+## OptionalDeps: ForeverDungeonJournal
 ## SavedVariables: NeedForGreedDB, NeedForGreedVisits
 ## SavedVariablesPerCharacter: NeedForGreedPrefs
 ## IconTexture: Interface\AddOns\NeedForGreed\Dice

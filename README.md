@@ -32,8 +32,9 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   visit, even after the drops scroll out of the last ten. With the latest
   SwicUI it starts at 0/0 and hides outside dungeons. Greed, passes and
   pending rolls never count. Click the fraction to open the journal.
-  Reloading or running back as a ghost keeps the count. Leaving normally
-  starts a fresh count on your next visit. On older SwicUI builds, the
+  Reloads and corpse runs keep the count. You can also step out to repair
+  or buy supplies and return to the same unfinished run. A confirmed reset
+  starts a new visit on re-entry. On older SwicUI builds, the
   countdown temporarily replaces the count with seconds remaining out of 60.
 * Use the gear, right-click the minimap die or type **/nfg settings** for
   preferences. Escape clears a focused search without closing either window.
@@ -61,9 +62,16 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
 * **Wins** — only confirmed wins by your current character, across all dates.
 * **Dungeons** — type **/nfg dungeons** to see the current visit first,
   then past visits. Each shows its date, local time range and elapsed
-  hours:minutes:seconds. The clock stops at the dungeon finder completion
-  notification when available, otherwise on exit. A corpse run does not
-  end a visit. Select a visit to browse its drops, newest first.
+  hours:minutes:seconds. With optional [DungeonJournal](https://www.curseforge.com/wow/addons/dungeonjournal)
+  the clock uses its first kill and marked final boss. Hover to check the
+  source. When that data is unavailable, the clock uses entry through the
+  dungeon finder completion signal or exit. Select a visit to browse its
+  drops, newest first. Click a drop to inspect each roll; Back restores the list.
+  The game exposes a map ID, not a unique run ID. A completed run, confirmed
+  reset, difficulty or dungeon change, or a break over 30 minutes outside
+  starts a fresh visit. A repeated boss after re-entry can also separate runs
+  if a reset message was missed. Without any distinguishing signal an immediate
+  re-entry and a repair trip can look identical.
   Older drops without visit IDs appear as **Earlier drops** for known
   dungeon locations. Other unclassified loot remains in Ledger.
 * **Players** — Need, Greed and combined rates. Hover for the actual

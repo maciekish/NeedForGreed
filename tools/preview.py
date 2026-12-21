@@ -100,7 +100,7 @@ function scene(theme,view,zoom)
         local v=NeedForGreedVisits[d.visit]
         d.place,d.at=v.place,v.started+((i-1)%3+1)*300+(i>9 and 900 or 0)
     end
-    if view=="bottom" then
+    if view=="bottom" or view=="top" then
         local sample={}
         for i,d in ipairs(drops) do sample[i]=d end
         local hunter="Zgonislaw Pudlowski-Forever"

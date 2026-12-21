@@ -55,7 +55,7 @@ local function info(d)
 end
 
 local function classColor(d,name)
-    local token = d.players[name].class or G.classOf(name)
+    local token = (d.players[name] and d.players[name].class) or G.classOf(name)
     if not token and name==me then token = select(2,UnitClass("player")) end
     return RAID_CLASS_COLORS[token]
 end
@@ -132,7 +132,10 @@ local function itemRow(d,index,compact)
         end
         line = choice(d.players[person]).."  ·  "..line
     end
-    if selected and not compact then line = date("%Y-%m-%d  %H:%M",d.at).."  ·  "..d.place end
+    if selected and not compact then
+        line = date("%Y-%m-%d  %H:%M",d.at).."  ·  "..d.place
+        if winner and not personal then summary,color="",c.dim end
+    end
     -- Standalone SwicUI rows let short readouts return space to the label.
     local host = compact and tracker or panel
     local m = host.theme.metrics
@@ -167,19 +170,24 @@ local function visitRow(v,index)
     local record = NeedForGreedVisits[v.id]
     local when = L("Earlier drops")
     if record then
-        local stop = record.completed or record.left or (current and time())
-        when = date("%Y-%m-%d  %H:%M",v.started)
+        local stop = record.finalKill or record.completed or record.left or (current and time())
+        local start = record.firstKill and (record.finalKill or (current and not record.left and not record.completed))
+            and record.firstKill or v.started
+        when = date("%Y-%m-%d  %H:%M",start)
         if stop then
-            local elapsed = math.max(0,stop-v.started)
-            local overnight = date("%Y-%m-%d",stop)~=date("%Y-%m-%d",v.started)
+            local elapsed = math.max(0,stop-start)
+            local overnight = date("%Y-%m-%d",stop)~=date("%Y-%m-%d",start)
             when = when..date(overnight and " - %m-%d %H:%M" or " - %H:%M",stop)..("  ·  %02d:%02d:%02d"):format(
                 math.floor(elapsed/3600),math.floor(elapsed/60)%60,elapsed%60)
         end
     end
     local total = L(v.count==1 and "%d drop" or "%d drops",v.count)
+    local source = record and (record.finalKill and L("DungeonJournal: first kill to final boss")
+        or current and record.firstKill and not record.completed and L("DungeonJournal: since first kill")
+        or L("Zone timing")) or nil
     return {key="visit"..index,visit=v,label=v.place,name=fit(v.place,256,"name"),detail=fit(when,280,"detail"),
         value=current and L("Current") or total,color=current and c.mint or c.white,
-        textHeightIcon=true, texture=G.portrait(v.place,record and record.map),tip=(v.name and short(v.name).."  ·  " or "")..when.."  ·  "..total.."\n"..L("Open chronological loot history.").."  ·  "..L("Newest first")}
+        textHeightIcon=true, texture=G.portrait(v.place,record and record.map),tip=(v.name and short(v.name).."  ·  " or "")..when.."  ·  "..total.."\n"..(source and source.."\n" or "")..L("Open chronological loot history.").."  ·  "..L("Newest first")}
 end
 
 local function rolls(d)
@@ -189,16 +197,14 @@ local function rolls(d)
         local p = d.players[name]
         local outcome = G.outcome(d,name)
         local won, pass = outcome == "Won", outcome == "Passed"
-        local value, result = L(outcome), L(outcome)
-        if outcome == "Lost" then
-            value = fit(d.winner==me and L("You") or short(d.winner),panel.theme.metrics.valueWidth-5,"value")
-            result = wonBy(d)
-        end
+        local result = outcome=="Lost" and wonBy(d) or L(outcome)
+        local value = outcome=="Lost" and "" or L(outcome)
+        local class = classColor(d,name)
         local title = name==me and L("You") or short(name)
         rows[#rows+1] = {key="roll"..i, participant=name, score=p.roll, label=name==me and L("You") or name, name=fit(title,200,"name"),
-            personal=won and name==me, winnerName=won and color, winnerValue=won or outcome=="Lost",
-            detail=choice(p), value=value, muted=pass, icon=won and "C" or pass and "" or "I",
-            color=(won or outcome=="Lost") and color or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d).."\n"..L("Click for player history.")}
+            personal=won and name==me, winnerName=class and {class.r,class.g,class.b}, winnerValue=won,
+            detail=choice(p), value=value, muted=pass, texture=rollIcons[p.choice], icon=won and "C" or "",
+            color=won and color or c.dim, tip=choice(p).."  ·  "..result.."\n"..info(d).."\n"..L("Click for player history.")}
     end
     return rows
 end
@@ -861,7 +867,7 @@ draw = function()
     local visits = mode=="Dungeons" and not visit
     local lifetime = mode=="Lifetime" and not editing and not selected
     local active = NeedForGreedVisits[G.currentVisit]
-    if visits and active and not active.completed then
+    if visits and active and not active.completed and not active.finalKill then
         local second = time()
         bar:SetScript("OnUpdate",function()
             if time()~=second then draw() end

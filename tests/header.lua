@@ -69,6 +69,8 @@ for _,dock in ipairs({"BOTTOM","TOP","LEFT","RIGHT","CENTER"}) do
             assert(not (f.kind=="FontString" and (f:GetText() or ""):find("%d")),"visible empty dungeon counter: "..(f.text or ""))
         end
     end
+    INSTANCE_RESET_SUCCESS="%s has been reset."
+    sim.fire("CHAT_MSG_SYSTEM",sim.zone.." has been reset.")
     sim.kind="party"
     sim.fire("PLAYER_ENTERING_WORLD",false,false)
     sim.flush()

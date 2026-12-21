@@ -15,6 +15,57 @@ local function fullName(name)
     return name.."-"..realm
 end
 
+-- The native loot roster can report a short self name and chat the
+-- first name plus surname. Never fold arbitrary players by first name.
+local me, aliases
+local function foldSelf(d)
+    if d.owner~=owner then return end
+    local mine=d.players[me]
+    for name,p in pairs(d.players) do
+        if aliases[name] and name~=me and not p.foreign and (not mine or
+            ((not mine.choice or not p.choice or mine.choice==p.choice) and
+            (not mine.roll or not p.roll or mine.roll==p.roll) and
+            (not mine.class or not p.class or mine.class==p.class))) then
+            d.selfAliases=d.selfAliases or {}
+            d.selfAliases[name]=p
+            mine=mine or {}
+            mine.class,mine.choice,mine.roll=mine.class or p.class,mine.choice or p.choice,mine.roll or p.roll
+            d.players[me],d.players[name]=mine,nil
+            if d.winner==name then d.winner=me end
+        end
+    end
+end
+
+local function identifySelf()
+    local short=UnitName("player")
+    me,aliases=fullName(short),{}
+    local prefs=NeedForGreedPrefs
+    if prefs and prefs.selfOwner==owner and prefs.selfAlias then aliases[prefs.selfAlias]=true end
+    local evidence={}
+    local prefix=short.." "
+    local class=select(2,UnitClass("player"))
+    -- Require repeated matches across distinct drops for old data without
+    -- GUIDs. A single tied score must never merge two characters.
+    for _,d in ipairs(NeedForGreedDB) do
+        local mine=d.owner==owner and d.players[me]
+        if d.owner==owner and d.selfAliases then
+            for name in pairs(d.selfAliases) do aliases[name]=true end
+        end
+        if mine and mine.roll and mine.class==class then
+            for name,p in pairs(d.players) do
+                if not p.class and not p.foreign and name:sub(1,#prefix)==prefix and name:match("%-(.*)$")==realm
+                    and p.choice==mine.choice and p.roll==mine.roll then
+                    if evidence[name] and evidence[name]~=mine.roll then aliases[name]=true end
+                    evidence[name]=mine.roll
+                end
+            end
+        end
+    end
+    if next(aliases) then
+        for _,d in ipairs(NeedForGreedDB) do foldSelf(d) end
+    end
+end
+
 -- Older journals have no class. Reuse a class observed for this exact
 -- name and realm, or look up a current party/raid member without guessing.
 function G.classOf(name)
@@ -217,6 +268,7 @@ local function chat(text)
     local e = text and G.parse(text)
     if not e then return end
     e.name = fullName(e.name)
+    if aliases[e.name] then e.name=me end
     local d, overlap = selectDrop(e.link, "chatID", time(), e, nil, e.history, nil, G.currentVisit)
     if not d then return end
     if d.hasRoster and (overlap or d.winner or d.allPassed) then return end
@@ -239,14 +291,24 @@ local choices = states and {
 
 local function participantName(p)
     if not p then return end
-    if known(p.isSelf) then return fullName(UnitName("player")) end
-    return fullName(known(p.playerName))
+    local name=fullName(known(p.playerName))
+    local guid=known(p.playerGUID)
+    if known(p.isSelf) or (guid and guid==owner) then
+        if name and name~=me then
+            aliases[name]=true
+            NeedForGreedPrefs.selfAlias,NeedForGreedPrefs.selfOwner=name,owner
+        end
+        return me
+    end
+    if not guid and aliases[name] then return me end
+    return name
 end
 
 local function participant(d, p)
     if not p then return end
     local name = participantName(p)
     updatePlayer(d, name, choices[known(p.state)], known(p.roll), true, known(p.playerClass))
+    if name and name~=me and known(p.playerGUID) then d.players[name].foreign=true end
 end
 
 local function snapshot(encounter, drop, boss, place, visit)
@@ -300,9 +362,13 @@ local function snapshot(encounter, drop, boss, place, visit)
     for _, person in ipairs(roster) do participant(d,person) end
     participant(d,won)
     if winner or known(drop.allPassed) then
+        -- The roster may have identified the winner as self after the
+        -- independent winner field was decoded.
+        if winner and aliases[winner] and not d.players[winner] then winner=me end
         d.winner, d.allPassed = winner, not winner or nil
         d.closedAt = d.closedAt or time()
     end
+    foldSelf(d)
     notify(d,resolved)
     return true
 end
@@ -346,15 +412,108 @@ local function capture(read, id, key, at, place, attempt, visit)
     end)
 end
 
+-- DungeonJournal 3.0.14 exposes RunLog.Current/Runs. Never hook its
+-- functions, mutate its data, or assume a later release kept this shape.
+-- Its finalKill can mean *all* required encounters; prefer the marked boss.
+local function readTiming(v)
+    local api = ForeverDungeonJournal_NS.RunLog
+    local run = api.Current()
+    if not run and v.logID and type(api.Runs)=="function" then
+        for _,r in ipairs(api.Runs()) do
+            if r.id==v.logID and r.created==v.logCreated then run=r; break end
+        end
+    end
+    if type(run)~="table" or run.test or type(run.map)~="number" or run.map~=v.map
+        or type(run.created)~="number" or type(run.id)~="number" or type(run.kills)~="table" then return end
+    local skew = GetServerTime and time()-GetServerTime() or 0
+    local first = run.firstKill
+    if type(first)~="number" or first~=first or first+skew<v.started-2 or first+skew>time()+2 then return end
+    local last
+    for i=#run.kills,1,-1 do
+        local k=run.kills[i]
+        if (k.f==1 or k.f==true) and k.b and not k.r and not k.p then last=k.t; break end
+    end
+    if not last and run.completed==true then last=run.finalKill end
+    if last and (type(last)~="number" or last<first or last~=last or last+skew>time()+2) then return end
+    return run.id,run.created,first+skew,last and last+skew
+end
+
+local function splitReturn(v)
+    local back = dungeon.back
+    if not back then return end
+    local before = dungeon.visit
+    v.left = back.left
+    local id = #NeedForGreedVisits+1
+    NeedForGreedVisits[id] = {owner=owner,name=v.name,place=v.place,started=back.at,map=v.map,difficulty=v.difficulty}
+    dungeon.first,dungeon.started,dungeon.visit,dungeon.back = back.first,back.at,id,nil
+    G.currentVisit = id
+    for i=dungeon.first,#NeedForGreedDB do
+        local d = NeedForGreedDB[i]
+        if d.visit==before and d.owner==owner and d.at>=back.at then d.visit=id end
+    end
+    G.changed()
+    return NeedForGreedVisits[id]
+end
+
+local function syncTiming(v)
+    if not v or not ForeverDungeonJournal_NS or v.finalKill then return end
+    local ok,id,created,first,last = pcall(readTiming,v)
+    if not ok or not id then return end
+    if v.logID and (v.logID~=id or v.logCreated~=created) then
+        if not dungeon or not dungeon.back or first<dungeon.back.at or v~=NeedForGreedVisits[G.currentVisit] then return end
+        v = splitReturn(v)
+    end
+    if v.firstKill==first and v.finalKill==last then return end
+    v.logID,v.logCreated,v.firstKill,v.finalKill = id,created,first,last
+    G.changed()
+end
+
+local pendingSync
+local function afterJournal()
+    if not ForeverDungeonJournal_NS or pendingSync or not G.currentVisit then return end
+    local v=NeedForGreedVisits[G.currentVisit]
+    pendingSync=true
+    -- Let other addons receive the same event first, including late XP.
+    C_Timer.After(.45,function()
+        pendingSync=nil
+        if v==NeedForGreedVisits[G.currentVisit] then syncTiming(v) end
+    end)
+end
+
+local function onBoss(id)
+    local v=NeedForGreedVisits[G.currentVisit]
+    if not v or not id or id<=0 then return end
+    v.bosses=v.bosses or {}
+    if dungeon.back and v.bosses[id] and v.bosses[id]<dungeon.back.at then
+        v=splitReturn(v)
+        v.bosses={}
+    end
+    v.bosses[id]=time()
+    afterJournal()
+end
+
+local function resetMessage(text)
+    local saved = NeedForGreedPrefs.dungeon
+    if dungeon or not saved or type(text)~="string" or type(INSTANCE_RESET_SUCCESS)~="string" then return end
+    -- Only a successful localized message, never a button press or failure.
+    local fmt = INSTANCE_RESET_SUCCESS:gsub("%%1%$s","%%s")
+    if fmt:find("%s",1,true) and text==fmt:gsub("%%s",(saved.place:gsub("%%","%%%%"))) then
+        NeedForGreedPrefs.dungeon=nil
+    end
+end
+
 -- GetInstanceInfo identifies the map, not a particular visit. Keep the
 -- first raw ledger index per character across /reload and corpse runs.
 local function enterWorld(reload)
     local place, kind, difficulty, _, _, _, _, map = GetInstanceInfo()
     local prefs = NeedForGreedPrefs
     local previous = prefs.dungeon and NeedForGreedVisits[prefs.dungeon.visit]
+    if dungeon then syncTiming(previous) end
     dungeon, G.currentVisit = nil, nil
     if kind=="party" and place and place~="" then
         dungeon = prefs.dungeon
+        if previous and previous.left and not previous.ghostAt and
+            (previous.completed or previous.finalKill or time()-previous.left>30*60) then dungeon=nil end
         if not dungeon or dungeon.place~=place or dungeon.map~=map or dungeon.difficulty~=difficulty then
             dungeon = {place=place,map=map,difficulty=difficulty,first=#NeedForGreedDB+1,started=time()}
             prefs.dungeon = dungeon
@@ -373,15 +532,21 @@ local function enterWorld(reload)
                 end
             end
         end
-        visits[dungeon.visit].ghostAt = nil
+        local activeVisit=visits[dungeon.visit]
+        if activeVisit.left and not activeVisit.ghostAt and not dungeon.back then
+            dungeon.back = {at=time(),left=activeVisit.left,first=#NeedForGreedDB+1}
+        end
+        activeVisit.left, activeVisit.ghostAt = nil,nil
         G.currentVisit = dungeon.visit
-    elseif not UnitIsGhost("player") then
-        prefs.dungeon = nil
+        afterJournal()
     elseif previous and previous.owner==owner then
-        previous.ghostAt = previous.ghostAt or time()
+        if UnitIsGhost("player") then previous.ghostAt = previous.ghostAt or time()
+        else previous.left=previous.left or time() end
+    else
+        prefs.dungeon=nil
     end
     if previous and previous.owner==owner and (not prefs.dungeon or NeedForGreedVisits[prefs.dungeon.visit]~=previous) then
-        previous.left = time()
+        previous.left = previous.left or time()
     end
     if reload then
         local here = location()
@@ -411,12 +576,13 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent",function(self,event,a,b)
+events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
     if event == "PLAYER_LOGIN" then
         NeedForGreedDB = NeedForGreedDB or {}
         NeedForGreedVisits = NeedForGreedVisits or {}
-        db = journal(NeedForGreedDB)
         owner, realm = UnitGUID("player"), GetNormalizedRealmName()
+        identifySelf()
+        db = journal(NeedForGreedDB)
         G.prepareChat()
         -- Restore recent matching keys after /reload, but never let a
         -- different character's open roll consume this character's events.
@@ -436,6 +602,9 @@ events:SetScript("OnEvent",function(self,event,a,b)
             self:RegisterEvent("LFG_COMPLETION_REWARD")
         end
         self:RegisterEvent("CHAT_MSG_LOOT")
+        for _,key in ipairs({"CHAT_MSG_SYSTEM","PARTY_KILL","UNIT_DIED","BOSS_KILL","ENCOUNTER_END","CHAT_MSG_COMBAT_XP_GAIN"}) do
+            pcall(self.RegisterEvent,self,key)
+        end
         if api and states and api.GetSortedInfoForDrop and api.GetSortedDropsForEncounter
             and api.GetInfoForEncounter and api.GetLootHistoryTime then
             self:RegisterEvent("LOOT_HISTORY_UPDATE_DROP")
@@ -447,6 +616,10 @@ events:SetScript("OnEvent",function(self,event,a,b)
     end
     prune(time())
     if event == "PLAYER_ENTERING_WORLD" then enterWorld(b)
+    elseif event=="CHAT_MSG_SYSTEM" then resetMessage(known(a))
+    elseif event=="PARTY_KILL" or event=="UNIT_DIED" or event=="CHAT_MSG_COMBAT_XP_GAIN" then afterJournal()
+    elseif event=="BOSS_KILL" or event=="ENCOUNTER_END" then
+        if event=="BOSS_KILL" or known(success)==1 or known(success)==true then onBoss(tonumber(known(a))) end
     elseif event == "LFG_COMPLETION_REWARD" then
         local v = NeedForGreedVisits[G.currentVisit]
         if v and not v.completed then v.completed=time(); G.changed() end
