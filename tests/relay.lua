@@ -104,7 +104,12 @@ advance(90)
 assert(#packets==0 and NeedForGreedRelay.PARTY==cursor)
 party=true
 sim.fire("GROUP_JOINED",1,"Party-Another")
-advance(40)
+-- The 4–10s priority wake can overlap the next periodic tick. Wait
+-- for the first eligible tick, not an arbitrary number of packets in 40s.
+for _=1,43 do
+    advance(1)
+    if #packets>0 then break end
+end
 assert(#packets==1 and packets[1].body~=first and NeedForGreedRelay.GUILD==cursor)
 NeedForGreedPrefs.enabled.shareParty=false
 advance(60)

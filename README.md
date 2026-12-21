@@ -155,9 +155,10 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   an ordinary report, not an override. A known flag that is cleared still triggers
   a **Previously flagged** alert for seven days. Login removes flags and
   clears older than six calendar months without deleting roll history.
-  Your character and known alts cannot flag or clear themselves. The two live-test
-  characters Zgonislaw Pudlowski and Major Flockup can test both actions;
-  neither is exempt from detection or the seven-day warning.
+  Your character and known alts cannot flag or clear themselves. Six live-test
+  names are exempt from automatic flags and can test both self-actions:
+  Zgonislaw Pudlowski, Major Flockup, Ninna Kitten, Reina Stormi, Gleli Lightoath
+  and Glelo Lightoath. Manual reports and recorded rolls are unaffected.
 
 A win rate is wins divided by decided attempts in that category, not average
 roll value. Both uses the sum of wins over the sum of attempts. A Greed

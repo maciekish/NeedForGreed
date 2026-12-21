@@ -101,3 +101,56 @@ sim.clock=sim.clock+1
 roster("id")
 assert(#messages==1 and played==1 and not sim.G.visiblePeer(who))
 print("PASS seven-day private prior warning, sound, expiry and clear without evidence")
+
+local examples={"Zgonislaw Pudlowski","Major Flockup","Ninna Kitten","Reina Stormi","Gleli Lightoath","Glelo Lightoath"}
+local control="Gleli Lightoathx-Forever"
+local visit=987
+NeedForGreedVisits[visit]={owner="alt",place=sim.zone,started=sim.clock-900,completed=sim.clock-400}
+local last
+for i=1,6 do
+    local players={[control]={choice="Need",restricted=true}}
+    for _,full in ipairs(examples) do
+        players[full.."-Forever"]={choice="Need",restricted=i<=3}
+    end
+    last={at=sim.clock-800+i,visit=visit,place=sim.zone,owner="alt",players=players,
+        winner=examples[i].."-Forever",unequipped=sim.clock-600}
+    NeedForGreedDB[#NeedForGreedDB+1]=last
+end
+sim.G.changed()
+NeedForGreedPrefs.enabled.frequentNeeds=true
+for _,full in ipairs(examples) do
+    local key=full.."-Forever"
+    NeedForGreedCharacters[key]=full
+    assert(sim.G.canManage(key) and not sim.G.testCharacter(full:match("^%S+").."-Forever"))
+    assert(not sim.G.reputations()[key] and not sim.G.frequency(last,key))
+    for _,drop in ipairs(NeedForGreedDB) do
+        if drop.visit==visit then
+            assert(not sim.G.needFlags(drop,key) and drop.players[key].choice=="Need")
+        end
+    end
+    for reason in pairs(sim.G.reasonNames) do
+        sim.G.setFlag({name=key,key=reason,value=true})
+        assert(NeedForGreedMarks[key][reason]>0)
+        sim.G.setFlag({name=key,key=reason,value=false})
+        assert(NeedForGreedMarks[key][reason]<0)
+    end
+end
+NeedForGreedCharacters[control]="alt"
+assert(not sim.G.canManage(control) and sim.G.reputation(control) and sim.G.needFlags(last,control))
+print("PASS six exact live-test names: manual actions allowed, no automatic flags, near-match protected")
+character="Observer"
+sim.clock=sim.clock+10
+sim.load()
+for _,full in ipairs(examples) do
+    local key=full.."-Forever"
+    assert(NeedForGreedMarks[key].manners<0,"lost manual clear")
+    callback(key..":manners:"..sim.clock,"GUILD",key)
+    assert(NeedForGreedPeers[key].manners==sim.clock)
+    callback(key..":unmanners:"..(sim.clock+1),"GUILD",key)
+    assert(NeedForGreedPeers[key].manners==-sim.clock-1)
+end
+sim.load()
+for _,full in ipairs(examples) do
+    assert(NeedForGreedPeers[full.."-Forever"].manners==-sim.clock-1,"lost peer revision")
+end
+print("PASS self-originated reports and clears from all six names survive reload")

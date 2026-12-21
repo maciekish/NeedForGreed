@@ -7,6 +7,16 @@ G.conduct={"manners","pulling","quitting"}
 G.reasonNames={ninja="Prior ninja-loot flag",needy="Frequent Need rolls",
     manners="Bad manners",pulling="Butt pulling",quitting="Rage quitting"}
 
+-- Full character names only. The exception affects automatic warnings
+-- and the self-action guard, not roll history or manual reports.
+local testCharacters={
+    ["Zgonislaw Pudlowski"]=true,["Major Flockup"]=true,["Ninna Kitten"]=true,
+    ["Reina Stormi"]=true,["Gleli Lightoath"]=true,["Glelo Lightoath"]=true,
+}
+function G.testCharacter(name)
+    return testCharacters[name:match("^([^-]+)%-") or name]
+end
+
 -- The account ledger is permanent. Derive the index from the reconciled
 -- drops, not the seven-day gear cache or a second, stale blacklist.
 local function index()
@@ -32,7 +42,7 @@ local function stats(run)
         local d=ordered[i]
         if d.partyToken~=group then group=nil end
         for who,p in pairs(d.players) do
-            if p.choice then
+            if p.choice and not G.testCharacter(who) then
                 local s=run.stats[who] or {count=0,total=#ordered,results=0,red=0}
                 run.stats[who]=s
                 if p.guid and s.guid and p.guid~=s.guid then s.ambiguous=true end
@@ -172,7 +182,7 @@ end
 
 function G.needFlags(d,name)
     local p=d.players[name]
-    if not p or p.choice~="Need" or p.excused then return end
+    if not p or p.choice~="Need" or p.excused or G.testCharacter(name) then return end
     local enabled=NeedForGreedPrefs.enabled
     local red=enabled.needWarnings and (p.restricted or d.winner==name and d.unequipped)
     if enabled.frequentNeeds then
@@ -292,13 +302,6 @@ function G.visiblePeer(name)
         end
     end
     if next(visible) then return visible end
-end
-
--- Documented live-test characters. No exemption from detection or from
--- newer reports. Never grant a first-name or account-wide exception.
-function G.testCharacter(name)
-    local full=name:match("^([^-]+)%-")
-    return full=="Zgonislaw Pudlowski" or full=="Major Flockup"
 end
 
 function G.canManage(name)
