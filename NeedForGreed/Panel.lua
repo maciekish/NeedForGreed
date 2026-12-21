@@ -60,6 +60,35 @@ local function wonBy(d)
     return d.winner==me and "You won" or "Won by "..d.winner
 end
 
+-- Saved links can carry a named quality (Forever), an ARGB color or
+-- just the item payload. Only request missing data for rendered rows.
+local pending = {}
+local loads = CreateFrame("Frame")
+loads:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+loads:SetScript("OnEvent",function(_,_,id,success)
+    if not pending[id] then return end
+    pending[id] = nil
+    if success then G.changed() end
+end)
+
+local function itemColor(link)
+    local quality = tonumber(link:match("^|cnIQ([0-8]):|Hitem:"))
+    if not quality then
+        local r,g,b = link:match("^|c%x%x(%x%x)(%x%x)(%x%x)|Hitem:")
+        if r then return tonumber(r,16)/255,tonumber(g,16)/255,tonumber(b,16)/255 end
+        quality = C_Item.GetItemQualityByID(link)
+    end
+    if quality then
+        local r,g,b = C_Item.GetItemQualityColor(quality)
+        return r,g,b
+    end
+    local id = tonumber(link:match("|Hitem:(%d+)"))
+    if id and not pending[id] and not C_Item.IsItemDataCachedByID(id) then
+        pending[id] = true
+        C_Item.RequestLoadItemDataByID(id)
+    end
+end
+
 local function itemRow(d,index,compact)
     local label, id = G.item(d)
     local winner = d.winner
@@ -96,7 +125,7 @@ local function itemRow(d,index,compact)
     local room = compact and m.width-m.padding-m.rowText-reserved-12 or m.width-180
     return {key="drop"..index, drop=d, label=label, name=fit(label,room,"name",nil,host),
         detail=fit(line,room,"detail",nil,host), value=value,
-        color=color, personal=personal, iconTip=label,
+        color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
         texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
         tip=tip.."\n"..(not compact and selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link")}
 end
@@ -115,7 +144,7 @@ local function rolls(d)
         end
         local title = name==me and "You" or short(name)
         rows[#rows+1] = {key="roll"..i, participant=name, score=p.roll, label=name==me and "You" or name, name=fit(title,200,"name"),
-            personal=won and name==me, winnerName=won and color,
+            personal=won and name==me, winnerName=won and color, winnerValue=won or outcome=="Lost",
             detail=choice(p), value=value, muted=pass, icon=won and "C" or pass and "" or "I",
             color=(won or outcome=="Lost") and color or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d).."\nClick for player history."}
     end
@@ -186,13 +215,18 @@ end
 -- Only customize this window's pooled SwicUI rows. Restore the regular
 -- face before the next layout measures a different winner in that slot.
 local function undress(host)
-    for label,font in pairs(host.boldLabels) do
-        if label:GetFont()==bold then label:SetFont(unpack(font)) end
-        host.boldLabels[label] = nil
+    for label,font in pairs(host.styledValues) do
+        local face,_,flags = label:GetFont()
+        if face==bold or flags=="OUTLINE" then label:SetFont(unpack(font)) end
+        host.styledValues[label] = nil
     end
 end
 
 local function dressRows(panel)
+    -- Preserve WoW's colors. Bright links, gold and class names need a
+    -- thin dark edge on light backgrounds, not a different shade.
+    local bg = panel.theme.colors.night
+    local light = bg[1]+bg[2]+bg[3]>1.5
     for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
@@ -201,12 +235,28 @@ local function dressRows(panel)
                 r.meter:SetWidth(math.max(1,224*math.min(data.score,100)/100))
                 r.meter:Show()
             elseif r.meter then r.meter:Hide() end
-            if data.drop then r.iconButton:SetScript("OnEnter",hoverItem) end
-            if data.winnerName then r.name:SetTextColor(unpack(data.winnerName)) end
-            if data.personal then
-                panel.boldLabels[r.value] = {r.value:GetFont()}
-                local size = PixelUtil.GetNearestPixelSize(14,r:GetEffectiveScale(),1)
-                r.value:SetFont(bold,size,"")
+            local red,green,blue
+            if data.drop then
+                r.iconButton:SetScript("OnEnter",hoverItem)
+                red,green,blue = itemColor(data.drop.link)
+            elseif data.winnerName and data.winnerName~=c.white then
+                red,green,blue = unpack(data.winnerName)
+            end
+            if red then
+                r.name:SetTextColor(red,green,blue)
+                if light then
+                    local face,size = r.name:GetFont()
+                    r.name:SetFont(face,size,"OUTLINE")
+                end
+            end
+            if data.personal or (light and data.winnerValue and data.color~=c.white) then
+                local face,size,flags = r.value:GetFont()
+                panel.styledValues[r.value] = {face,size,flags}
+                if data.personal then
+                    face = bold
+                    size = PixelUtil.GetNearestPixelSize(14,r:GetEffectiveScale(),1)
+                end
+                r.value:SetFont(face,size,light and "OUTLINE" or "")
             end
         end
     end
@@ -678,7 +728,7 @@ function G.login(history,home)
         minimapTip="Left-click: toggle tracker. Right-click: settings."}
     tracker = UI.new(opts,prefs)
     panel = G.settings(prefs,tracker,opts,class,{redraw=draw,click=click,select=selectView})
-    tracker.boldLabels, panel.boldLabels = {}, {}
+    tracker.styledValues, panel.styledValues = {}, {}
     c = tracker.theme.colors
     controls()
     trackerControls()

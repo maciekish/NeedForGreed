@@ -32,6 +32,15 @@ end
 C_Timer = {}
 function C_Timer.After(t,fn) timers[#timers+1]=fn end
 C_Item = {}
+local colors = {[0]="9d9d9d","ffffff","1eff00","0070dd","a335ee","ff8000","e6cc80","00ccff","00ccff"}
+function C_Item.GetItemQualityColor(q)
+    local hex = assert(colors[q])
+    return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255,hex
+end
+sim.quality,sim.requests = {},{}
+function C_Item.GetItemQualityByID(link) return sim.quality[link] end
+function C_Item.IsItemDataCachedByID(id) return sim.cached==id end
+function C_Item.RequestLoadItemDataByID(id) sim.requests[id]=(sim.requests[id] or 0)+1 end
 function C_Item.GetItemIconByID(id) return sim.texture end
 function time() return sim.clock end
 date = os.date

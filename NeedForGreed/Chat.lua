@@ -49,6 +49,7 @@ local function player(text)
     return name:match("^%s*%[?([^%[%]|%c]-)%]?%s*$")
 end
 
+local item = "|Hitem:[^|]+|h.-|h"
 function G.parse(text)
     if not text:find("|Hitem:", 1, true) then return end
     for _, fmt in ipairs(formats) do
@@ -60,7 +61,8 @@ function G.parse(text)
                 if kind == "history" then e.history = value
                 elseif kind == "d" then e.roll = e.roll or tonumber(value)
                 elseif value:find("|Hitem:",1,true) then
-                    e.link = value:match("(|Hitem:[^|]+|h.-|h)")
+                    e.link = value:match("|cnIQ%d+:"..item.."|r")
+                        or value:match("|c%x%x%x%x%x%x%x%x"..item.."|r") or value:match(item)
                 else e.name = player(value) end
             end
             if fmt.self or e.name == YOU then e.name = UnitName("player") end

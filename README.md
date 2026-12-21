@@ -30,6 +30,8 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
 
 * **Ledger** — each observed group roll, newest first. Click an item for
   participant choices, actual rolls when reported, winner, losses and passes.
+  Item names use WoW’s rarity colors in both the drawer and journal.
+  Light themes add a thin outline to item names and colored winners.
   Hover the icon for WoW's item tooltip, or the rest of the row for the
   date/time, zone, encounter when provided and item ID. Your wins say
   **Won** in gold. Other winners use their class color when known.

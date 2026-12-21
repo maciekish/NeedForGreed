@@ -2,7 +2,7 @@
 import os
 import sys
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageFilter
 sys.path.insert(0,str((Path(os.getenv('PREFLIGHT_DIR','../Preflight'))/'tools').resolve()))
 import preview
 from preview import LuaRuntime, measure, render
@@ -15,6 +15,18 @@ def resolve(path):
         return Path('NeedForGreed/Dice')
     return original(path)
 preview.asset=resolve
+
+# Approximate WoW's thin native OUTLINE at one output pixel.
+plain_label = preview.label
+def label(frame, size, zoom, alpha, warnings):
+    text = plain_label(frame, size, zoom, alpha, warnings)
+    if frame.flags != "OUTLINE":
+        return text
+    edge = Image.new("RGBA", size)
+    edge.putalpha(text.getchannel("A").filter(ImageFilter.MaxFilter(3)))
+    return Image.alpha_composite(edge, text)
+preview.label = label
+
 lua=LuaRuntime(unpack_returned_tuples=True)
 lua.globals().measure=measure
 lua.execute("""
@@ -37,9 +49,11 @@ local icons = {"inv_misc_branch_01","inv_hammer_20","inv_misc_orb_05","inv_jewel
 function C_Item.GetItemIconByID(id)
     return "Interface\\\\Icons\\\\"..icons[(id-5101)%#icons+1]
 end
+local qualities = {2,3,4,1,2,0,1,2,3,5,4,6}
 local drops = {}
 for i,title in ipairs(items) do
-    local d={at=1797794000-300*i,place='The Deadmines',players={},link='|Hitem:'..(5100+i)..'|h['..title..']|h'}
+    local d={at=1797794000-300*i,place='The Deadmines',players={},
+        link='|cnIQ'..qualities[i]..':|Hitem:'..(5100+i)..'|h['..title..']|h|r'}
     local winner = i==2 and 1 or i%5+1
     local winType = i%3==0 and 'Greed' or 'Need'
     for j,name in ipairs(names) do
