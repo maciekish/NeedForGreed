@@ -1,7 +1,7 @@
 local sim=dofile("tests/client.lua")
 local callback,wire=nil,{}
 sim.share={subscribe=function(_,_,cb) callback=cb;return true end,
-    send=function(_,_,to,data) wire[data]=to;return true end}
+    send=function(_,_,to,data) wire[(data:gsub(":%-:[%w_%-]+$",""))]=to;return true end}
 function IsInGuild() return true end
 local function flush()
     for i=1,8 do sim.flush() end

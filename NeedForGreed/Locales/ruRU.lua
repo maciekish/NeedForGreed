@@ -189,4 +189,5 @@ G.translations.ruRU = {
     ["No local rolls recorded."] = "Нет локальных записей.",
     ["Previously flagged: ninja loot"] = "Ранее отмечен: ниндзя",
     ["Previously flagged: frequent Need"] = "Ранее: часто «Нужно»",
+    ["Unique reporters"] = "Уникальные авторы",
 }

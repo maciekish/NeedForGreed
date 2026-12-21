@@ -189,4 +189,5 @@ G.translations.frFR = {
     ["No local rolls recorded."] = "Aucun jet enregistré localement.",
     ["Previously flagged: ninja loot"] = "Ancien signalement : ninja",
     ["Previously flagged: frequent Need"] = "Ancien signalement : besoins",
+    ["Unique reporters"] = "Auteurs distincts",
 }

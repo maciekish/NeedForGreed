@@ -189,4 +189,5 @@ G.translations.deDE = {
     ["No local rolls recorded."] = "Keine eigenen Aufzeichnungen.",
     ["Previously flagged: ninja loot"] = "Früher markiert: Ninja",
     ["Previously flagged: frequent Need"] = "Früher markiert: häufig Bedarf",
+    ["Unique reporters"] = "Meldende Spieler",
 }

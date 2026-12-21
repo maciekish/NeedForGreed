@@ -2,9 +2,9 @@ local _,G=...
 local bus,me,ready
 local channels={GUILD="shareGuild",PARTY="shareParty"}
 local sent={GUILD={},PARTY={}}
-local received={}
+local received,reporters={},{}
 local pending,queue,retries=nil,nil,0
-G.received=0
+G.received,G.reporters=0,0
 
 local function issue(key)
     if G.shareIssue~=key then
@@ -59,6 +59,31 @@ local function token(guid)
     return result
 end
 
+function G.reporterToken(guid)
+    return token(guid)
+end
+
+function G.origin(group,guid)
+    local reporter=G.reporterToken(guid)
+    if reporter or group then return (group or "-")..":"..(reporter or "-") end
+end
+
+-- Read-only readiness check, deliberately not used to gate warnings yet.
+-- A pair must differ on both axes; unknown values are never votes.
+function G.independent(votes,clear)
+    local group,reporter,otherGroup,otherReporter
+    for id,value in pairs(votes) do
+        local a,b=id:match("^([%w_%-]+):([%w_%-]+)$")
+        if a and #a==8 and #b==8 and (value<0)==clear then
+            if not group then group,reporter=a,b
+            elseif a~=group and b~=reporter then return true
+            elseif a~=group then otherGroup=true
+            elseif b~=reporter then otherReporter=true end
+        end
+    end
+    return otherGroup and otherReporter or false
+end
+
 function G.partyToken()
     local route=G.partyChannel()
     if route=="INSTANCE_CHAT" then return groups[LE_PARTY_CATEGORY_INSTANCE] end
@@ -70,8 +95,11 @@ local function accept(body,sender)
     local name,code,stamp,tail=body:match("^([^:]+):(%a+):(%d+)(.*)$")
     local key,at=kinds[code],tonumber(stamp)
     if not key or not valid(name) or #stamp~=10 or at>time()+5 or at<1700000000 then return end
-    local group=tail:match("^:([%w_%-]+)$")
-    if tail~="" and (not group or #group~=8) then return end
+    local group,reporter=tail:match("^:([%w_%-]+):([%w_%-]+)$")
+    -- Early development records had only the party suffix.
+    if not group and tail~="" then group,reporter=tail:match("^:([%w_%-]+)$"),"-" end
+    if tail~="" and (not group or group~="-" and #group~=8 or reporter~="-" and #reporter~=8) then return end
+    local origin=group and tail:sub(2)
     local clear=code~=key
     if clear and not G.testCharacter(name) then
         if sender==name or sender==name:match("^([^-]+)") then return end
@@ -81,18 +109,22 @@ local function accept(body,sender)
     if received[id]==value then return end
     local peer=NeedForGreedPeers[name] or {}
     local repeatReport=peer[key]==value
-    if group then
+    if origin then
         local votes=peer[key.."Groups"] or {}
-        if G.latest(votes[group],value)~=value then return end
-        votes[group]=value
+        if G.latest(votes[origin],value)~=value then return end
+        votes[origin]=value
         peer[key.."Groups"]=votes
         NeedForGreedPeers[name]=peer
     end
     local changed=G.changeFlag(name,key,value,true)
-    if not changed and not group and not repeatReport then return end
+    if not changed and not origin and not repeatReport then return end
     received[id]=value
     if changed then queue=nil end
     G.received=G.received+1
+    if reporter and reporter~="-" and not reporters[reporter] then
+        reporters[reporter]=true
+        G.reporters=G.reporters+1
+    end
     if not clear and changed then G.receivedFlag(name) end
 end
 
@@ -128,7 +160,7 @@ local function outgoing()
             for _,value in pairs(votes) do latest=G.latest(latest,value) end
             for origin,value in pairs(votes) do
                 -- Never redistribute superseded accusations after a clear.
-                if value==latest or value>0 and latest>0 and origin~="" then
+                if value==latest or (value>0)==(latest>0) and origin~="" then
                     local code=value<0 and "un"..key or key
                     local body=name..":"..code..":"..math.abs(value)..(origin~="" and ":"..origin or "")
                     messages[#messages+1]={body=body,at=math.abs(value)}

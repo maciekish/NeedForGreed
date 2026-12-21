@@ -189,4 +189,5 @@ G.translations.plPL = {
     ["No local rolls recorded."] = "Brak lokalnych rzutów.",
     ["Previously flagged: ninja loot"] = "Dawne oznaczenie: ninja",
     ["Previously flagged: frequent Need"] = "Dawniej: częste rzuty Potrzeba",
+    ["Unique reporters"] = "Unikalni zgłaszający",
 }

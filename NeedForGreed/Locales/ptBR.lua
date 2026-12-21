@@ -189,4 +189,5 @@ G.translations.ptBR = {
     ["No local rolls recorded."] = "Nenhuma rolagem local.",
     ["Previously flagged: ninja loot"] = "Marca anterior: ninja",
     ["Previously flagged: frequent Need"] = "Marca anterior: necessidade",
+    ["Unique reporters"] = "Autores únicos",
 }

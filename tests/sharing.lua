@@ -40,7 +40,7 @@ end
 flush()
 assert(#packets==2)
 local day=d.at
-assert(packets[1][2]=="Sol-Other:ninja:"..day and packets[2][2]==packets[1][2] and packets[1][1]~=packets[2][1])
+assert(packets[1][2]=="Sol-Other:ninja:"..day..":-:"..sim.G.reporterToken(d.owner) and packets[2][2]==packets[1][2] and packets[1][1]~=packets[2][1])
 SlashCmdList.NEEDFORGREED("settings")
 assert(setting("shareGuild").data.on and setting("shareParty").data.on)
 local function receive(text,via,sender) peers.receive(text,via or "GUILD",sender or "Pal-Other") end
@@ -102,4 +102,4 @@ sim.load()
 SlashCmdList.NEEDFORGREED("settings")
 setting("shareParty"):Click()
 assert(sim.G.shareIssue)
-print("PASS sharing defaults, exactly three fields, no relaying, rejection, dedup, opt-out, issue notice and session reset")
+print("PASS sharing defaults, compact report fields, no relaying, rejection, dedup, opt-out, issue notice and session reset")

@@ -141,11 +141,12 @@ per session in Settings. Older SwicUI builds still support the basic journal.
 * **Player flag sharing** — guild and party sharing both default on. Each
   can be turned off independently. Only a realm-qualified character name,
   the ninja-loot or frequent-Need flag or clear, the change timestamp and
-  an eight-character party token when available are sent. The token is
-  derived from the original party ID, not a list of bystanders. Unknown
-  groups are not assigned a made-up ID. One report can still warn you. Hover Wi-Fi for details or uncheck **Shared** in Players to
-  hide reports. Settings shows delivery problems and the number received
-  since login or reload. Peer reports are not verified or forwarded.
+  eight-character tokens for the original party and reporting character
+  when known are sent. No roster or raw ID is included. Hover Wi-Fi for
+  details or uncheck **Shared** to hide reports. Settings shows delivery
+  problems, reports received and distinct reporting characters since login
+  or reload. These are not account or install counts. Peer reports are not
+  verified or forwarded.
   Newest change wins per flag. A known flag that is cleared still triggers
   a **Previously flagged** alert for seven days. Delivery is best effort.
   Known alts stay local and cannot clear their own flags. The two live-test
@@ -180,8 +181,8 @@ Only your own observations and manual changes go out. Messages are
 batched up to 200 bytes per channel, three seconds apart, with a minute
 pause after six batches. Group changes are coalesced. A staggered hourly
 refresh gives returning members another chance to receive reports.
-Each group’s latest change is retained separately; two groups are not
-currently required. The server can restrict or drop addon messages.
+The latest change from each party and reporter pair is kept separately.
+Requiring two distinct parties and two distinct reporters is not enabled. The server can restrict or drop addon messages.
 
 ## Development
 

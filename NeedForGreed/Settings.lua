@@ -147,6 +147,8 @@ function G.settings(db, host, opts, class, book)
         toggle("shareParty","Party sharing","Name, reason and date only")
         general.rows[#general.rows+1]={key="received",label=L("Reports received"),detail=L("Since login or reload"),
             icon="I",value=tostring(G.received)}
+        general.rows[#general.rows+1]={key="reporters",label=L("Unique reporters"),detail=L("Since login or reload"),
+            icon="I",value=tostring(G.reporters)}
         if G.shareIssue then
             general.rows[#general.rows+1]={key="shareWarning",label=L("Sharing warning"),
                 icon="I",detail=L(G.shareIssue),value="",color=host.theme.colors.amber}

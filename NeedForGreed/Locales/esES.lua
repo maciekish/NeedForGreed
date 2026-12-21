@@ -189,4 +189,5 @@ G.translations.esES = {
     ["No local rolls recorded."] = "Sin tiradas locales.",
     ["Previously flagged: ninja loot"] = "Marca anterior: ninja",
     ["Previously flagged: frequent Need"] = "Marca anterior: necesidad",
+    ["Unique reporters"] = "Informantes únicos",
 }

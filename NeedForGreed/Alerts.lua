@@ -81,7 +81,7 @@ function G.reputations()
                     if ninja or s.streak then
                         local records=verdicts[name] or {}
                         verdicts[name]=records
-                        records[#records+1]={guid=s.guid,ninja=ninja or nil,needy=s.streak,ready=ready,group=run.partyToken}
+                        records[#records+1]={guid=s.guid,ninja=ninja or nil,needy=s.streak,ready=ready,group=G.origin(run.partyToken,v.owner)}
                     end
                 end
             end
@@ -259,10 +259,11 @@ function G.setFlag(action)
             for _,who in pairs(G.groupMembers()) do if who==name then member=true end end
             if not member then group=nil end
         end
-        mark[key.."Origin"]=group
-        if group then
+        local origin=G.origin(group,UnitGUID("player"))
+        mark[key.."Origin"]=origin
+        if origin then
             local votes=mark[key.."Groups"] or {}
-            votes[group]=value
+            votes[origin]=value
             mark[key.."Groups"]=votes
         end
         G.changed()
