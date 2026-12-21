@@ -92,7 +92,7 @@ assert(#packets==2 and sim.G.shareIssue=="Throttled")
 assert(NeedForGreedRelay.GUILD and not NeedForGreedRelay.PARTY)
 fail=nil
 guild=false
-advance(90)
+advance(32)
 assert(#packets==3 and packets[3].to=="PARTY" and not sim.G.shareIssue)
 local first=packets[3].body
 assert(first==packets[1].body and first==packets[2].body)

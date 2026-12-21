@@ -22,7 +22,7 @@ sim.fire("CHAT_MSG_LOOT","Rex has selected Need for: |Hitem:5194|h[Axe]|h")
 assert(NeedForGreedDB[1].partyToken==first)
 local function mark(value)
     sim.G.setFlag({name=who,key="ninja",value=value})
-    sim.clock=sim.clock+5
+    sim.clock=sim.clock+61
     sim.flush()
 end
 mark(true)
@@ -112,7 +112,7 @@ local function advance(seconds)
 end
 for i=1,120 do
     local name="Flood"..string.char(65+math.floor(i/26),65+i%26).."-Other"
-    NeedForGreedMarks[name]={ninja=sim.clock-i}
+    NeedForGreedMarks[name]={ninja=sim.clock-i-61}
 end
 packets={}
 sim.load()
@@ -123,7 +123,7 @@ for i,e in ipairs(events) do
     if e.at>=sim.clock+3000 then table.remove(events,i); e.fn(); break end
 end
 local last,seen={},{}
-sim.G.setFlag({name=who,key="needy",value=true})
+sim.G.setFlag({name=who,key="needy",value=false})
 advance(300)
 for _,m in ipairs(packets) do
     assert(not last[m.to] or m.at-last[m.to]>=3,"unpaced send")
@@ -134,7 +134,7 @@ for _,m in ipairs(packets) do
         seen[key]=true
     end
 end
-assert(packets[13].data:find("Rex%-Forever:needy:"),"fresh data starved")
+assert(packets[13].data:find("Rex%-Forever:unneedy:"),"fresh data starved")
 local total=0
 for key in pairs(seen) do if key:find("Flood") then total=total+1 end end
 assert(total==240,"backlog did not drain: "..total)

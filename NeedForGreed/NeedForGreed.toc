@@ -4,7 +4,7 @@
 ## Author: maciekish
 ## X-Website: https://github.com/maciekish/NeedForGreed
 ## X-Curse-Project-ID: 1892824
-## Version: 1.2.0
+## Version: 1.2.1
 ## Dependencies: SwicUI
 ## OptionalDeps: ForeverDungeonJournal, ForeverLevelingBiS
 ## SavedVariables: NeedForGreedDB, NeedForGreedVisits, NeedForGreedMarks, NeedForGreedPeers, NeedForGreedCharacters, NeedForGreedRelay
@@ -23,6 +23,7 @@ Weights.lua
 Roster.lua
 Capture.lua
 Journal.lua
+Apologies.lua
 Alerts.lua
 Sharing.lua
 Report.lua

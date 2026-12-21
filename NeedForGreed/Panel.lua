@@ -253,6 +253,14 @@ local function stats(s)
         details=L("Peer report")
         if peer.ninja then details=details.."\n"..L("Prior ninja-loot flag").." · "..date("!%Y-%m-%d",peer.ninja) end
         if peer.needy then details=details.."\n"..L("Frequent Need rolls").." · "..date("!%Y-%m-%d",peer.needy) end
+        for _,key in ipairs(G.conduct) do
+            local at=peer[key] or peer["was"..key]
+            if at then
+                local reason=L(G.reasonNames[key])
+                if not peer[key] then reason=L("Previously flagged: %s",reason) end
+                details=details.."\n"..reason.." · "..date("!%Y-%m-%d",at)
+            end
+        end
     end
     local past=wasRed and L("Previously flagged: ninja loot") or wasAmber and L("Previously flagged: frequent Need")
     if past and details then details=details.."\n"..past.." · "..date("!%Y-%m-%d",wasRed or wasAmber) end
@@ -262,12 +270,14 @@ local function stats(s)
     if red then tip=tip.."\n"..(reported and L("Peer report")..": " or "")..L("Prior ninja-loot flag") end
     if amber then tip=tip.."\n"..(frequent and L("Peer report")..": " or "")..L("Frequent Need rolls") end
     if past then tip=tip.."\n"..past end
+    local conduct,flagged=G.conductText(s.name,include)
+    if conduct then tip=tip.."\n"..conduct end
     if G.canManage(s.name) then tip=tip.."\n"..L("Right-click to manage flags.") end
     local mark=red and amber and "Interface\\AddOns\\NeedForGreed\\Both"
-        or red and warningIcon or amber and frequentIcon
+        or red and warningIcon or (amber or flagged) and frequentIcon
     return {key=s.name, player=s.name, label=s.name, texture=mark, name=fit(short(s.name),200,"name"),
         shared=peer, iconTip=details or mark and tip,
-        detail=not red and not amber and past or s.reported and (L("Peer report").."  ·  "..date("!%Y-%m-%d",s.reported))
+        detail=not red and not amber and past or s.manual and L("No local rolls recorded.") or s.reported and (L("Peer report").."  ·  "..date("!%Y-%m-%d",s.reported))
             or L("Need").."  "..G.rate(s.Need).."    "..L("Greed").."  "..G.rate(s.Greed),
         value=s.reported and "" or L("Both").."  "..G.rate(s.both), icon="I", color=s.both.wins>0 and c.mint or c.dim, tip=tip}
 end
@@ -1254,6 +1264,7 @@ function G.login(history,home)
     NeedForGreedPeers=NeedForGreedPeers or {}
     G.purgeFlags()
     G.startAlerts()
+    G.startApologies()
     G.startSharing(me)
     local function journal() open("Ledger") end
     local opts = {id="NeedForGreed", translate=L, title="Need for Greed", brand="Need for Greed", tabs={"Ledger","Settings"},

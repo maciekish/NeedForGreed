@@ -9,6 +9,8 @@ local function lower(text)
     return ((strlower or string.lower)(text):gsub("[\194-\223][\128-\191]",fold))
 end
 
+G.lower=lower
+
 function G.item(d)
     local id = d.link:match("|Hitem:(%d+)")
     return d.link:match("|h%[(.-)%]|h") or ("Item #"..id), id
@@ -142,7 +144,20 @@ function G.query(db, view, query, person, today, reverse, peers)
                 local peer=G.visiblePeer(name)
                 if peer and not totals[name] and matches(lower(name),terms) then
                     local s=blank(name)
-                    s.reported=math.max(peer.ninja or 0,peer.needy or 0,peer.wasninja or 0,peer.wasneedy or 0)
+                    for _,at in pairs(peer) do s.reported=math.max(s.reported or 0,at) end
+                    totals[name]=s
+                end
+            end
+        end
+        -- Keep a manually flagged stranger manageable even after a
+        -- shared clear or when the Shared filter is off.
+        if not today and not itemID and first=="" and last=="9999-12-31" then
+            for name,mark in pairs(NeedForGreedMarks or {}) do
+                local at=0
+                for key in pairs(G.reasonNames) do at=math.max(at,math.abs(mark[key] or 0)) end
+                if at>0 and (not totals[name] or totals[name].reported) and matches(lower(name),terms) then
+                    local s=totals[name] or blank(name)
+                    s.reported,s.manual=at,true
                     totals[name]=s
                 end
             end

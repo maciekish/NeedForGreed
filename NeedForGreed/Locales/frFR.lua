@@ -190,4 +190,10 @@ G.translations.frFR = {
     ["Previously flagged: ninja loot"] = "Ancien signalement : ninja",
     ["Previously flagged: frequent Need"] = "Ancien signalement : besoins",
     ["Unique reporters"] = "Auteurs distincts",
+    ["Bad manners"] = "Mauvaise conduite",
+    ["Butt pulling"] = "Aggro involontaire",
+    ["Rage quitting"] = "Départ sur un coup de colère",
+    ["Previously flagged: %s"] = "Déjà signalé : %s",
+    ["Report: %s"] = "Signaler : %s",
+    ["Clear: %s"] = "Retirer : %s",
 }

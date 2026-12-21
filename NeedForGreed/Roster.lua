@@ -41,6 +41,7 @@ local function restrictions(d)
                 (plain(loc) and loc~="" and G.classLocked(d.link,class))
         end
         p.restricted=p.choice=="Need" and denied[class] or nil
+        p.restrictedAt=p.restricted and (p.restrictedAt or time()) or nil
         if p.restricted then d.restricted=true; p.gain=nil end
     end
 end
@@ -200,6 +201,7 @@ local function confirm(guid,sent,gear)
                     stop(d)
                 elseif not d.unequipped then
                     d.unequipped=time()
+                    G.checkNeed(d,d.winner,d.players[d.winner])
                 end
                 changed=true
             end
@@ -234,6 +236,7 @@ end
 
 function G.watchRoll(d)
     if not pcall(watch,d) then G.inspectFailed=true end
+    for name,p in pairs(d.players) do G.checkNeed(d,name,p) end
 end
 
 function G.tooltipRoster(d)

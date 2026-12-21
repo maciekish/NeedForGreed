@@ -150,8 +150,18 @@ function G.settings(db, host, opts, class, book)
         general.rows[#general.rows+1]={key="reporters",label=L("Unique reporters"),detail=L("Since login or reload"),
             icon="I",value=tostring(G.reporters)}
         if G.shareIssue then
-            general.rows[#general.rows+1]={key="shareWarning",label=L("Sharing warning"),
-                icon="I",detail=L(G.shareIssue),value="",color=host.theme.colors.amber}
+            local errors=G.shareErrors
+            for _,route in ipairs({"GUILD","PARTY"}) do
+                if errors[route] then
+                    general.rows[#general.rows+1]={key="shareWarning"..route,label=L("Sharing warning"),
+                        icon="I",detail=L(route=="PARTY" and "Party sharing" or "Guild sharing").." · "..L(errors[route]),
+                        value="",color=host.theme.colors.amber}
+                end
+            end
+            if not next(errors) then
+                general.rows[#general.rows+1]={key="shareWarning",label=L("Sharing warning"),
+                    icon="I",detail=L(G.shareIssue),value="",color=host.theme.colors.amber}
+            end
         end
         local audio={key="Warning sound",name="Warning sound",rows={}}
         for _,s in ipairs(sounds) do

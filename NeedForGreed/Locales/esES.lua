@@ -190,4 +190,10 @@ G.translations.esES = {
     ["Previously flagged: ninja loot"] = "Marca anterior: ninja",
     ["Previously flagged: frequent Need"] = "Marca anterior: necesidad",
     ["Unique reporters"] = "Informantes únicos",
+    ["Bad manners"] = "Malos modales",
+    ["Butt pulling"] = "Atraer enemigos sin querer",
+    ["Rage quitting"] = "Abandono por enfado",
+    ["Previously flagged: %s"] = "Señalado antes: %s",
+    ["Report: %s"] = "Reportar: %s",
+    ["Clear: %s"] = "Retirar: %s",
 }

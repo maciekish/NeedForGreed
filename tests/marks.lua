@@ -60,6 +60,10 @@ search:SetText("")
 NeedForGreedPrefs.enabled.frequentNeeds=true
 NeedForGreedPeers[who]={needy=sim.clock}
 sim.G.refreshSharing()
+assert(not row(who).data.texture,"peer overrode a manual clear")
+-- Use a player with no local preference for the peer and split-icon checks.
+NeedForGreedMarks[who].needy=nil
+sim.G.refreshSharing()
 assert(row(who).data.texture:match("Frequent$") and row(who).tip:find("Peer report"))
 row(who):Click("RightButton")
 menu["Flag as ninja"]()
@@ -123,7 +127,7 @@ sim.clock=current+5
 assert(sim.G.changeFlag(who,"ninja",-sim.clock,true))
 sim.wow.find(function(f) return f.sharedToggle and f:IsVisible() end):Click()
 sim.flush()
-assert(not row(who).data.texture and row(who).tip:find("Previously flagged: ninja loot"),"hidden peer clear revived a flag")
+assert(row(who).data.texture:match("Warning$"),"peer clear changed the manual flag")
 sim.G.setFlag({name=who,key="needy",value=true})
 sim.G.setFlag({name=who,key="needy",value=false})
 sim.flush()

@@ -1,6 +1,12 @@
 local _,G=...
 local L=G.L
 
+-- Only the loot keys are populated by the verdict engine. Conduct
+-- reports have no automatic source and never change individual rolls.
+G.conduct={"manners","pulling","quitting"}
+G.reasonNames={ninja="Prior ninja-loot flag",needy="Frequent Need rolls",
+    manners="Bad manners",pulling="Butt pulling",quitting="Rage quitting"}
+
 -- The account ledger is permanent. Derive the index from the reconciled
 -- drops, not the seven-day gear cache or a second, stale blacklist.
 local function index()
@@ -32,8 +38,11 @@ local function stats(run)
                 if p.guid and s.guid and p.guid~=s.guid then s.ambiguous=true end
                 s.guid=s.guid or p.guid
                 s.results=s.results+1
-                if p.choice=="Need" then
-                    s.count=s.count+1
+                s.trigger=math.max(s.trigger or 0,p.choiceAt or d.at,p.restrictedAt or 0,
+                    d.winner==who and tonumber(d.unequipped) or 0)
+                if p.choice=="Need" then s.count=s.count+1 end
+                if p.choice=="Need" and not p.excused then
+                    s.eligible=(s.eligible or 0)+1
                     s.last=d.at
                     s[d]=(s[ordered[i+1]] or 0)+1
                     if s[d]>=3 then s.streak=d.at end
@@ -50,7 +59,7 @@ local function stats(run)
 end
 
 local function majority(s)
-    return s.results>=6 and 2*s.count>s.total
+    return s.results>=6 and 2*(s.eligible or 0)>s.total
 end
 
 function G.frequency(d,name)
@@ -76,7 +85,7 @@ function G.purgeFlags()
     G.verdicts=nil
     for _,db in ipairs({NeedForGreedMarks,NeedForGreedPeers}) do
         for name,row in pairs(db) do
-            for _,key in ipairs({"ninja","needy"}) do
+            for key in pairs(G.reasonNames) do
                 if math.abs(row[key] or 0)<cutoff then
                     row[key],row[key.."Origin"]=nil,nil
                 end
@@ -114,10 +123,14 @@ function G.reputations()
                     local ninja=majority(s) and s.last or s.red>=2 and s.finding
                     if ninja and ninja<G.flagCutoff then ninja=nil end
                     local needy=s.streak and s.streak>=G.flagCutoff and s.streak or nil
-                    if ninja or needy then
+                    local trigger=math.max(s.trigger,v.completed or 0,v.finalKill or 0,
+                        not v.completed and not v.finalKill and v.left and v.left+1801 or 0)
+                    if (ninja or needy) and not G.excusedRun(v,name,s.guid,trigger) then
+                        local publish=math.max(ready,trigger+61)
+                        if publish>now then G.settleSharing(publish) end
                         local records=verdicts[name] or {}
                         verdicts[name]=records
-                        records[#records+1]={guid=s.guid,ninja=ninja or nil,needy=needy,ready=ready,group=G.origin(run.partyToken,v.owner)}
+                        records[#records+1]={guid=s.guid,ninja=ninja or nil,needy=needy,ready=publish,group=G.origin(run.partyToken,v.owner)}
                     end
                 end
             end
@@ -159,7 +172,7 @@ end
 
 function G.needFlags(d,name)
     local p=d.players[name]
-    if not p or p.choice~="Need" then return end
+    if not p or p.choice~="Need" or p.excused then return end
     local enabled=NeedForGreedPrefs.enabled
     local red=enabled.needWarnings and (p.restricted or d.winner==name and d.unequipped)
     if enabled.frequentNeeds then
@@ -216,10 +229,15 @@ local function lastVisit(id,name)
     return last
 end
 
-local function changes(name,id)
-    local red,amber=G.localChanges(name,id)
+local function change(name,key,id)
+    local localValue
+    if key=="ninja" or key=="needy" then
+        local red,amber=G.localChanges(name,id)
+        if key=="ninja" then localValue=red else localValue=amber end
+    end
     local peer=NeedForGreedPeers[name] or {}
-    return G.latest(red,peer.ninja),G.latest(amber,peer.needy),peer
+    local mark=NeedForGreedMarks[name] or {}
+    return G.latest(localValue or mark[key],peer[key])
 end
 
 -- Preserve the warning for seven days only when an actual flag was known.
@@ -231,19 +249,49 @@ local function previous(name,key,stamp)
     if was and time()<was+week then return was end
 end
 
+-- A manual choice overrides only this account's view. The dated
+-- revisions used to resolve and relay shared reports remain separate.
+local function status(name,key,id)
+    local mark=NeedForGreedMarks[name] or {}
+    local peer=NeedForGreedPeers[name] or {}
+    local value=mark[key] or change(name,key,id)
+    return active(value),not mark[key] and value==peer[key] and active(value),previous(name,key,value)
+end
+
 function G.playerFlags(name,id)
-    local red,amber,peer=changes(name,id)
-    return active(red),active(amber),red==peer.ninja and active(red),amber==peer.needy and active(amber),
-        previous(name,"ninja",red),previous(name,"needy",amber)
+    local red,reported,wasRed=status(name,"ninja",id)
+    local amber,shared,wasAmber=status(name,"needy",id)
+    return red,amber,reported,shared,wasRed,wasAmber
+end
+
+function G.conductText(name,include)
+    local reasons,flagged={},false
+    for _,key in ipairs(G.conduct) do
+        local at,shared,was=status(name,key)
+        if at and (not shared or include) then
+            flagged=true
+            reasons[#reasons+1]=(shared and L("Peer report")..": " or "")..L(G.reasonNames[key])
+        elseif was and (include or (NeedForGreedMarks[name] or {})[key]) then
+            reasons[#reasons+1]=L("Previously flagged: %s",L(G.reasonNames[key]))
+        end
+    end
+    if #reasons>0 then return table.concat(reasons,", "),flagged end
 end
 
 function G.visiblePeer(name)
     local peer=NeedForGreedPeers[name]
     if not peer then return end
-    local _,_,red,amber,wasRed,wasAmber=G.playerFlags(name)
-    if red or amber or wasRed and peer.ninja or wasAmber and peer.needy then
-        return {ninja=red,needy=amber,wasninja=peer.ninja and wasRed,wasneedy=peer.needy and wasAmber}
+    local mark=NeedForGreedMarks[name] or {}
+    local visible={}
+    for key in pairs(G.reasonNames) do
+        if peer[key] then
+            local _,shared,was=status(name,key)
+            if active(mark[key]) then shared=active(peer[key]) end
+            if shared then visible[key]=shared end
+            if was then visible["was"..key]=was end
+        end
     end
+    if next(visible) then return visible end
 end
 
 -- Documented live-test characters. No exemption from detection or from
@@ -258,9 +306,7 @@ function G.canManage(name)
 end
 
 function G.changeFlag(name,key,value,remote)
-    local red,amber=changes(name)
-    local old=red
-    if key=="needy" then old=amber end
+    local old=change(name,key)
     if old==value or G.latest(old,value)~=value then return false end
     local mark=NeedForGreedMarks[name] or {}
     if value<0 and active(old) then
@@ -280,10 +326,8 @@ end
 
 function G.setFlag(action)
     local name,key=action.name,action.key
-    if not G.canManage(name) or key~="ninja" and key~="needy" then return end
-    local red,amber=changes(name)
-    local old=red
-    if key=="needy" then old=amber end
+    if not G.canManage(name) or not G.reasonNames[key] then return end
+    local old=change(name,key)
     local stamp=math.max(time(),math.abs(old or 0)+1)
     local value=action.value and stamp or -stamp
     if G.changeFlag(name,key,value,false) then
@@ -314,6 +358,11 @@ function G.flagMenu(anchor,name,create)
         root:CreateTitle(name)
         root:CreateButton(L(red and "Unflag ninja" or "Flag as ninja"),G.setFlag,{name=name,key="ninja",value=not red})
         root:CreateButton(L(amber and "Unflag needy" or "Flag as needy"),G.setFlag,{name=name,key="needy",value=not amber})
+        for _,key in ipairs(G.conduct) do
+            local flagged=status(name,key)
+            root:CreateButton(L(flagged and "Clear: %s" or "Report: %s",L(G.reasonNames[key])),
+                G.setFlag,{name=name,key=key,value=not flagged})
+        end
     end)
 end
 
@@ -323,6 +372,8 @@ local function prior(id,name)
     local reason=red and L("Prior ninja-loot flag") or amber and L("Frequent Need rolls")
     if not reason then reason=wasRed and L("Previously flagged: ninja loot") or wasAmber and L("Previously flagged: frequent Need") end
     if peer then reason=L("Peer report")..": "..reason.." ("..date("!%Y-%m-%d",peer)..")" end
+    local conduct=G.conductText(name,true)
+    if conduct then reason=reason and reason.."; "..conduct or conduct end
     if not reason then return end
     local last=lastVisit(id,name)
     local link=last and runLink(last,name) or ""

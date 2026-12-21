@@ -140,18 +140,23 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   Russian under **General**. Item names follow the game client.
 * **Player flag sharing** — guild and party sharing both default on. Each
   can be turned off independently. Only a realm-qualified character name,
-  the ninja-loot or frequent-Need flag or clear, the change timestamp and
+  the reason or clear, the change timestamp and
   eight-character tokens for the original party and reporting character
   when known are sent. No roster or raw ID is included. Hover Wi-Fi for
   details or uncheck **Shared** to hide reports. Settings shows delivery
   problems, reports received and distinct reporting characters since login
   or reload. These are not account or install counts. Peer reports are unverified. The addon slowly
   relays them between enabled groups without changing their source or date.
-  Newest change wins per flag. A known flag that is cleared still triggers
+  **Bad manners**, **Butt pulling** and **Rage quitting** can only be
+  reported or cleared manually by right-clicking a name. They never
+  affect the loot ledger’s roll results.
+  Newest shared change wins per flag. Your own right-click choice takes
+  precedence on your account until changed or expired. Other users receive
+  an ordinary report, not an override. A known flag that is cleared still triggers
   a **Previously flagged** alert for seven days. Login removes flags and
   clears older than six calendar months without deleting roll history.
-  Known alts stay local and cannot clear their own flags. The two live-test
-  characters Zgonislaw Pudlowski and Major Flockup can test self-clears;
+  Your character and known alts cannot flag or clear themselves. The two live-test
+  characters Zgonislaw Pudlowski and Major Flockup can test both actions;
   neither is exempt from detection or the seven-day warning.
 
 A win rate is wins divided by decided attempts in that category, not average
@@ -184,6 +189,9 @@ coalesced. Older reports and received changes use a rolling sync of up to
 four records (200 bytes) every 22–32 seconds per enabled route. Guild and
 party save their progress separately across reloads and restarts. An hourly
 refresh lets the next pass reach players who came online later.
+When the game reports a delivery error, only the affected route backs
+off (10 seconds, doubling to 5 minutes). A successful send clears that
+route's warning; a reload or login resets both retry timers and warnings.
 
 A forwarded change keeps its original timestamp, party and reporter tokens.
 For the same player, reason and source pair, repeats add no entries and

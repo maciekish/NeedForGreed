@@ -4,7 +4,11 @@ local channels={GUILD="shareGuild",PARTY="shareParty"}
 local sent={GUILD={},PARTY={}}
 local received,reporters={},{}
 local backlog
-local pending,queue,retries=nil,nil,0
+local queue
+-- Session-only state. The two delivery paths share a cooldown for their
+-- own route, never a retry timer or a throttle warning with the other.
+local lanes={GUILD={},PARTY={}}
+G.shareErrors={}
 G.received,G.reporters=0,0
 
 local function issue(key)
@@ -91,7 +95,8 @@ function G.partyToken()
     if route=="PARTY" then return groups[LE_PARTY_CATEGORY_HOME or 1] end
 end
 
-local kinds={ninja="ninja",needy="needy",unninja="ninja",unneedy="needy"}
+local kinds={}
+for key in pairs(G.reasonNames) do kinds[key],kinds["un"..key]=key,key end
 local function accept(body,sender,channel)
     local name,code,stamp,tail=body:match("^([^:]+):(%a+):(%d+)(.*)$")
     local key,at=kinds[code],tonumber(stamp)
@@ -102,7 +107,7 @@ local function accept(body,sender,channel)
     if tail~="" and (not group or group~="-" and #group~=8 or reporter~="-" and #reporter~=8) then return end
     local origin=group and tail:sub(2)
     local clear=code~=key
-    if clear and not G.testCharacter(name) then
+    if not G.testCharacter(name) then
         if sender==name or sender==name:match("^([^-]+)") then return end
     end
     local value=clear and -at or at
@@ -160,7 +165,7 @@ local function outgoing(relay)
         seen[name]=true
         local peer=NeedForGreedPeers[name] or {}
         local mark=NeedForGreedMarks[name] or {}
-        for _,key in ipairs({"ninja","needy"}) do
+        for key in pairs(G.reasonNames) do
             local votes={}
             for _,record in ipairs(G.reputations()[name] or {}) do
                 if record.ready<=now and record[key] then
@@ -170,11 +175,13 @@ local function outgoing(relay)
             end
             for id,value in pairs(mark[key.."Groups"] or {}) do votes[id]=G.latest(votes[id],value) end
             local id=mark[key.."Origin"] or ""
-            votes[id]=G.latest(votes[id],mark[key])
+            -- Respect explicit decisions for this origin even if a
+            -- subsequently reconciled visit has the same source ID.
+            if mark[key] then votes[id]=mark[key] end
             if relay then
                 local found=false
                 for pair,value in pairs(peer[key.."Groups"] or {}) do
-                    votes[pair]=G.latest(votes[pair],value)
+                    if pair~=id or not mark[key] then votes[pair]=G.latest(votes[pair],value) end
                     if value==peer[key] then found=true end
                 end
                 if not found then votes[""]=G.latest(votes[""],peer[key]) end
@@ -183,8 +190,13 @@ local function outgoing(relay)
             for _,value in pairs(votes) do latest=G.latest(latest,value) end
             for origin,value in pairs(votes) do
                 -- Never redistribute superseded accusations after a clear.
-                if (relay or math.abs(value)>=now-3600)
-                    and (value==latest or (value>0)==(latest>0) and origin~="") then
+                -- A user's fresh vote must get out even if a conflicting
+                -- peer change arrived while the sender was waiting.
+                local manual=not relay and value==mark[key] and origin==id
+                if value>0 and now<=value+60 then
+                    G.settleSharing(value+61)
+                elseif (relay or math.abs(value)>=now-3600)
+                    and (manual or value==latest or (value>0)==(latest>0) and origin~="") then
                     local code=value<0 and "un"..key or key
                     local body=name..":"..code..":"..math.abs(value)..(origin~="" and ":"..origin or "")
                     messages[#messages+1]={body=body,at=math.abs(value),id=name..":"..key..":"..origin}
@@ -205,13 +217,29 @@ local function outgoing(relay)
     return messages
 end
 
+local function delivery(channel,reason)
+    local lane=lanes[channel]
+    if reason then
+        lane.delay=math.min(300,(lane.delay or 5)*2)
+        lane.resume=GetTime()+lane.delay
+    else
+        lane.delay,lane.resume=nil,nil
+    end
+    if G.shareErrors[channel]~=reason then
+        G.shareErrors[channel]=reason
+        G.shareIssue=G.shareErrors.GUILD or G.shareErrors.PARTY
+        G.refreshSharing()
+    end
+end
+
 local function transmit(channel,route,batch)
     local ok,success,result=pcall(bus.send,"NFG","flag",route,table.concat(batch,";"))
     if ok and success then
         for _,body in ipairs(batch) do sent[channel][body]=true end
+        delivery(channel,nil)
         return true
     end
-    issue((result==3 or result==8) and "Throttled" or result==11 and "Chat restricted" or "Send failed")
+    delivery(channel,(result==3 or result==8) and "Throttled" or result==11 and "Chat restricted" or "Send failed")
 end
 
 -- A cursor is a stable sort key, not an array offset. Removal of the
@@ -233,58 +261,53 @@ local function page(channel,route)
         NeedForGreedRelay[channel]=nil
     elseif transmit(channel,route,batch) then
         NeedForGreedRelay[channel]=last
-        return true
-    else return false end
+    end
 end
 
 local function relay()
-    local failed,sentAny=false,false
-    if ready and not pending then
-        for channel in pairs(channels) do
-            local route=enabled(channel) and target(channel)
-            if route then
-                local success=page(channel,route)
-                if success==false then failed=true elseif success then sentAny=true end
+    if ready then
+        for channel,lane in pairs(lanes) do
+            if not lane.pending and enabled(channel) and (not lane.resume or GetTime()>=lane.resume) then
+                local route=target(channel)
+                if route then page(channel,route) end
             end
         end
-        if sentAny and not failed then issue(nil) end
     end
-    C_Timer.After(failed and 90 or math.random(22,32),relay)
+    C_Timer.After(math.random(22,32),relay)
 end
 
--- Coalesce updates. At most 200 bytes per route every 3 seconds, then
--- pause for a minute after 6 batches. Preserve progress across new events.
-local burst=0
-local function flush()
-    pending=nil
-    local more,failed=false,false
-    for channel in pairs(channels) do
-        local route=enabled(channel) and target(channel)
-        if route then
-            queue=queue or outgoing()
-            local batch,bytes={},0
-            for _,record in ipairs(queue) do
-                local body=record.body
-                if not sent[channel][body] then
-                    if bytes+#body>200 then break end
-                    batch[#batch+1]=body
-                    bytes=bytes+#body+1
-                end
-            end
-            if #batch>0 then
-                if transmit(channel,route,batch) then more=true else failed=true end
-            end
+-- Coalesce updates independently. A failed send does not consume a
+-- batch or delay the healthy route. New events cannot evade the cooldown.
+local flush
+local function schedule(channel,delay)
+    local lane=lanes[channel]
+    if lane.pending or not enabled(channel) then return end
+    lane.pending=true
+    C_Timer.After(delay,function() flush(channel) end)
+end
+
+flush=function(channel)
+    local lane=lanes[channel]
+    lane.pending=nil
+    local route=enabled(channel) and target(channel)
+    if not route then return end
+    if lane.resume and lane.resume>GetTime() then
+        return schedule(channel,lane.resume-GetTime())
+    end
+    queue=queue or outgoing()
+    local batch,bytes={},0
+    for _,record in ipairs(queue) do
+        local body=record.body
+        if not sent[channel][body] then
+            if bytes+#body>200 then break end
+            batch[#batch+1]=body
+            bytes=bytes+#body+1
         end
     end
-    if failed then retries=retries+1 else retries=0 end
-    if not failed and more then issue(nil) end
-    if more then burst=burst+1 end
-    if more or failed and retries<=3 then
-        local delay=failed and math.min(120,10*2^(retries-1)) or 3
-        if burst>=6 then delay=math.max(60,delay);burst=0 end
-        pending=true
-        C_Timer.After(delay,flush)
-    else burst=0 end
+    if #batch==0 then lane.burst=0;return end
+    if not transmit(channel,route,batch) then return schedule(channel,lane.delay) end
+    lane.burst=((lane.burst or 0)+1)%6
+    schedule(channel,lane.burst==0 and 60 or 3)
 end
 
 function G.invalidateSharing()
@@ -293,9 +316,9 @@ end
 
 function G.queueSharing()
     G.invalidateSharing()
-    if ready and not pending and (enabled("PARTY") or enabled("GUILD")) then
-        pending,retries=true,0
-        C_Timer.After(math.random(4,10),flush)
+    if ready then
+        local delay=math.random(4,10)
+        for channel in pairs(lanes) do schedule(channel,delay) end
     end
 end
 
@@ -318,6 +341,7 @@ function G.configureSharing()
         local ok,registered=pcall(bus.subscribe,"NFG","flag",receive)
         if not ok or not registered then return issue("Channel unavailable") end
         ready=true
+        issue(nil)
     end
     G.queueSharing()
 end
@@ -334,7 +358,9 @@ end
 
 local function refresh()
     -- An hourly refresh must never restart an unfinished backlog.
-    if not pending then sent.GUILD,sent.PARTY={},{} end
+    for channel,lane in pairs(lanes) do
+        if not lane.pending then sent[channel]={} end
+    end
     G.queueSharing()
     local delay=math.random(3300,3900)
     C_Timer.After(delay,refresh)

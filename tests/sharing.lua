@@ -74,8 +74,9 @@ receive("Pip-Forever:ninja:"..day)
 assert(sim.G.received==1)
 result=3
 sim.G.setFlag({name="Pat-Other",key="ninja",value=true})
+sim.clock=sim.clock+61
 flush()
-assert(setting("shareWarning").data.detail:find("Throttled"))
+assert(setting("shareWarningPARTY").data.detail:find("Throttled"))
 assert(packets[#packets][1]=="PARTY")
 result=0
 sim.clock=sim.clock+90
@@ -84,6 +85,7 @@ sim.G.queueSharing()
 flush()
 assert(not sim.G.shareIssue,"successful retry did not clear warning")
 sim.G.setFlag({name="Pat-Other",key="needy",value=true})
+sim.clock=sim.clock+61
 flush()
 assert(packets[#packets][2]:find("Pat%-Other:needy:"),"second flag dropped")
 LE_PARTY_CATEGORY_INSTANCE=2

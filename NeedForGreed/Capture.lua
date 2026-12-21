@@ -3,7 +3,23 @@ local api = C_LootHistory
 local db, owner, realm, dungeon
 local classes = {}
 local active, native, observed = {}, {}, {}
-local waiting = {}
+local waiting,requests = {},{}
+
+function G.permission(name,guid,pendingOnly)
+    local open=false
+    for d in pairs(waiting) do
+        if not d.closedAt and not d.winner and not d.allPassed and time()-d.at<=240 then
+            open=true
+            local p=d.players[name]
+            if not p or not p.choice and not p.roll and (not p.guid or p.guid==guid) then
+                d.asked=d.asked or {}
+                d.asked[name]=guid
+            end
+        end
+    end
+    if not open and not pendingOnly then requests[name]={guid=guid,at=time(),visit=G.currentVisit} end
+end
+
 local function known(v)
     if not (issecretvalue and issecretvalue(v)) then return v end
 end
@@ -99,7 +115,16 @@ end
 
 local function newDrop(link, at, visit)
     local d = {at=at, visit=visit or false, owner=owner, place=location(), link=link, players={}}
-    if at>=time()-30 then d.partyToken=G.partyToken() end
+    if at>=time()-30 then
+        d.partyToken=G.partyToken()
+        for name,a in pairs(requests) do
+            if a.visit==G.currentVisit and time()-a.at<=60 then
+                d.asked=d.asked or {}
+                d.asked[name]=a.guid
+            end
+            requests[name]=nil
+        end
+    end
     db[#db+1] = d
     if db ~= NeedForGreedDB then NeedForGreedDB[#NeedForGreedDB+1] = d end
     active[#active+1] = d
@@ -253,7 +278,9 @@ local function updatePlayer(d, name, choice, roll, authoritative, class)
     if class and RAID_CLASS_COLORS[class] then
         p.class, classes[name] = class, class
     end
-    if choice and (authoritative or not p.choice) then p.choice = choice end
+    if choice and (authoritative or not p.choice) and choice~=p.choice then
+        p.choice,p.choiceAt,p.excused=choice,time(),nil
+    end
     if roll and roll > 0 and (authoritative or not p.roll) then p.roll = roll end
 end
 

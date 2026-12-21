@@ -25,12 +25,12 @@ local red,amber=sim.G.playerFlags(who)
 assert(not red and amber)
 sim.clock=now+10
 peer("ninja",now+1)
-assert(sim.G.playerFlags(who))
+assert(not sim.G.playerFlags(who) and NeedForGreedPeers[who].ninja==now+1,"manual clear lost")
 peer("unninja",now+2,"Sol-Forever")
-assert(sim.G.playerFlags(who),"self-clear accepted")
+assert(NeedForGreedPeers[who].ninja==now+1,"self-clear accepted")
 peer("unninja",now+2)
 peer("ninja",now+2)
-assert(not sim.G.playerFlags(who),"clear must win ties")
+assert(NeedForGreedPeers[who].ninja==-now-2,"clear must win ties")
 peer("unneedy",now+3)
 local visible=sim.G.visiblePeer(who)
 assert(visible.wasninja==now+2 and visible.wasneedy==now+3 and not visible.ninja and not visible.needy)
@@ -47,12 +47,14 @@ assert(sim.G.playerFlags(who))
 change(who,"ninja",false)
 assert(not sim.G.playerFlags(who) and wire[who..":unninja:"..(now+11)])
 local me="Iris-Forever"
+change(me,"ninja",true)
 change(me,"ninja",false)
 assert(not NeedForGreedMarks[me])
 local character="Fox"
 function UnitName() return character end
 function UnitGUID() return character end
 sim.load()
+change(me,"needy",true)
 change(me,"needy",false)
 assert(not NeedForGreedMarks[me] and not sim.G.canManage(me))
 character="Major Flockup"
@@ -66,6 +68,20 @@ character="Zgonislaw Pudlowski"
 sim.load()
 assert(sim.G.canManage(character.."-Forever") and not sim.G.canManage("Fox-Forever"))
 assert(sim.G.canManage("Iris-Elsewhere"))
+local second=character.."-Forever"
+change(second,"needy",true)
+assert(select(2,sim.G.playerFlags(second)))
+change(second,"needy",false)
+assert(not select(2,sim.G.playerFlags(second)))
+for _,source in ipairs({"Bob","Bob-Forever"}) do
+    callback("Bob-Forever:ninja:"..now,"GUILD",source)
+    callback("Bob-Forever:unneedy:"..now,"GUILD",source)
+    assert(not NeedForGreedPeers["Bob-Forever"])
+end
+callback("Major Flockup-Forever:needy:"..now,"GUILD","Major Flockup-Forever")
+assert(NeedForGreedPeers["Major Flockup-Forever"].needy==now)
+callback("Major Flockup-Forever:unneedy:"..(now+1),"GUILD","Major Flockup-Forever")
+assert(NeedForGreedPeers["Major Flockup-Forever"].needy==-now-1)
 print("PASS shared clears, stale replays, ties, independent reasons, same-second actions, own alt guard and two test names")
 
 local messages,played={},0

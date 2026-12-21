@@ -190,4 +190,10 @@ G.translations.ruRU = {
     ["Previously flagged: ninja loot"] = "Ранее отмечен: ниндзя",
     ["Previously flagged: frequent Need"] = "Ранее: часто «Нужно»",
     ["Unique reporters"] = "Уникальные авторы",
+    ["Bad manners"] = "Грубость",
+    ["Butt pulling"] = "Случайный пулл",
+    ["Rage quitting"] = "Уход в гневе",
+    ["Previously flagged: %s"] = "Ранее отмечен: %s",
+    ["Report: %s"] = "Отметить: %s",
+    ["Clear: %s"] = "Снять: %s",
 }
