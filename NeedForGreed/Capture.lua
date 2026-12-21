@@ -650,7 +650,7 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
         if event=="BOSS_KILL" or known(success)==1 or known(success)==true then onBoss(tonumber(known(a))) end
     elseif event == "LFG_COMPLETION_REWARD" then
         local v = NeedForGreedVisits[G.currentVisit]
-        if v and not v.completed then v.completed=time(); G.endChecks(); G.changed() end
+        if v and not v.completed then v.completed=time(); G.endChecks(); G.changed(); G.queueSharing() end
     elseif event == "CHAT_MSG_LOOT" then chat(known(a))
     elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1,G.currentVisit)
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then

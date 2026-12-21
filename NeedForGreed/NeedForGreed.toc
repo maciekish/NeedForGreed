@@ -7,7 +7,7 @@
 ## Version: 1.2.0
 ## Dependencies: SwicUI
 ## OptionalDeps: ForeverDungeonJournal, ForeverLevelingBiS
-## SavedVariables: NeedForGreedDB, NeedForGreedVisits, NeedForGreedMarks, NeedForGreedPeers, NeedForGreedCharacters
+## SavedVariables: NeedForGreedDB, NeedForGreedVisits, NeedForGreedMarks, NeedForGreedPeers, NeedForGreedCharacters, NeedForGreedRelay
 ## SavedVariablesPerCharacter: NeedForGreedPrefs
 ## IconTexture: Interface\AddOns\NeedForGreed\Dice
 

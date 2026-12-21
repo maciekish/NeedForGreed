@@ -60,6 +60,40 @@ function G.frequency(d,name)
     if s and not s.ambiguous and s[d] and (s[d]>=3 or majority(s)) then return s,s[d] end
 end
 
+local week=7*86400
+
+-- Subtract calendar months, clamping the date at the end of shorter
+-- months (e.g. August 31 -> February 28/29). Never erase actual rolls.
+function G.purgeFlags()
+    local now=time()
+    local t=date("*t",now)
+    t.month=t.month-6
+    if t.month<1 then t.year,t.month=t.year-1,t.month+12 end
+    local last=date("*t",time({year=t.year,month=t.month+1,day=1,hour=12})-86400)
+    t.day,t.isdst=math.min(t.day,last.day),nil
+    local cutoff=time(t)
+    G.flagCutoff=cutoff
+    G.verdicts=nil
+    for _,db in ipairs({NeedForGreedMarks,NeedForGreedPeers}) do
+        for name,row in pairs(db) do
+            for _,key in ipairs({"ninja","needy"}) do
+                if math.abs(row[key] or 0)<cutoff then
+                    row[key],row[key.."Origin"]=nil,nil
+                end
+                if (row["was"..key] or 0)<=now-week then row["was"..key]=nil end
+                local votes=row[key.."Groups"]
+                if votes then
+                    for id,value in pairs(votes) do
+                        if math.abs(value)<cutoff then votes[id]=nil end
+                    end
+                    if not next(votes) then row[key.."Groups"]=nil end
+                end
+            end
+            if not next(row) then db[name]=nil end
+        end
+    end
+end
+
 -- Keep individual warnings immediate. Only a finished visit establishes a
 -- lasting judgement. Re-evaluate on corrections instead of latching a flag.
 function G.reputations()
@@ -78,10 +112,12 @@ function G.reputations()
             for name,s in pairs(stats(run)) do
                 if not s.ambiguous then
                     local ninja=majority(s) and s.last or s.red>=2 and s.finding
-                    if ninja or s.streak then
+                    if ninja and ninja<G.flagCutoff then ninja=nil end
+                    local needy=s.streak and s.streak>=G.flagCutoff and s.streak or nil
+                    if ninja or needy then
                         local records=verdicts[name] or {}
                         verdicts[name]=records
-                        records[#records+1]={guid=s.guid,ninja=ninja or nil,needy=s.streak,ready=ready,group=G.origin(run.partyToken,v.owner)}
+                        records[#records+1]={guid=s.guid,ninja=ninja or nil,needy=needy,ready=ready,group=G.origin(run.partyToken,v.owner)}
                     end
                 end
             end
@@ -92,7 +128,7 @@ function G.reputations()
 end
 
 -- Positive timestamps set a reason, negative timestamps clear it. Keep
--- clears indefinitely to suppress stale replays. A clear wins an exact tie.
+-- clears until their cutoff to suppress stale replays. A clear wins an exact tie.
 function G.latest(a,b)
     if not a then return b end
     if not b then return a end
@@ -180,7 +216,6 @@ local function lastVisit(id,name)
     return last
 end
 
-local week=7*86400
 local function changes(name,id)
     local red,amber=G.localChanges(name,id)
     local peer=NeedForGreedPeers[name] or {}

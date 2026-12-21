@@ -90,9 +90,10 @@ assert(#delayed==1 and delayed[1].delay>=3300 and delayed[1].delay<=3900)
 sim.clock=sim.clock+delayed[1].delay
 delayed[1].fn()
 pump(5,5)
+sim.flushSlow()
 assert(#delayed==2)
 assert(#packets>total,"no refresh when idle")
-print("PASS scoped group IDs, original party retention, per-group corrections, no peer relay, idle refresh")
+print("PASS scoped group IDs, original party retention, per-group corrections, no fast relay, idle refresh")
 -- Flood test with deterministic simulated time, not wall-clock sleeps.
 local events={}
 function C_Timer.After(seconds,fn)

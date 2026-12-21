@@ -3,6 +3,7 @@ local bus,me,ready
 local channels={GUILD="shareGuild",PARTY="shareParty"}
 local sent={GUILD={},PARTY={}}
 local received,reporters={},{}
+local backlog
 local pending,queue,retries=nil,nil,0
 G.received,G.reporters=0,0
 
@@ -91,10 +92,10 @@ function G.partyToken()
 end
 
 local kinds={ninja="ninja",needy="needy",unninja="ninja",unneedy="needy"}
-local function accept(body,sender)
+local function accept(body,sender,channel)
     local name,code,stamp,tail=body:match("^([^:]+):(%a+):(%d+)(.*)$")
     local key,at=kinds[code],tonumber(stamp)
-    if not key or not valid(name) or #stamp~=10 or at>time()+5 or at<1700000000 then return end
+    if not key or not valid(name) or #stamp~=10 or at>time()+5 or at<G.flagCutoff then return end
     local group,reporter=tail:match("^:([%w_%-]+):([%w_%-]+)$")
     -- Early development records had only the party suffix.
     if not group and tail~="" then group,reporter=tail:match("^:([%w_%-]+)$"),"-" end
@@ -106,20 +107,34 @@ local function accept(body,sender)
     end
     local value=clear and -at or at
     local id=name..":"..key..tail
+    -- Do not bounce a copy straight back to the channel we heard it on.
+    sent[channel][body]=true
     if received[id]==value then return end
     local peer=NeedForGreedPeers[name] or {}
     local repeatReport=peer[key]==value
+    local saved=repeatReport and not origin
     if origin then
+        local mark=NeedForGreedMarks[name]
+        local own=mark and mark[key.."Groups"]
+        if own and own[origin]==value then return end
+        for _,record in ipairs(G.reputations()[name] or {}) do
+            if record.group==origin and record[key]==value then return end
+        end
         local votes=peer[key.."Groups"] or {}
         if G.latest(votes[origin],value)~=value then return end
-        votes[origin]=value
-        peer[key.."Groups"]=votes
-        NeedForGreedPeers[name]=peer
+        -- One slot per subject, reason and origin. The signed timestamp
+        -- identifies the revision, even after a reload or a different hop.
+        saved=votes[origin]==value
+        if not saved then
+            votes[origin]=value
+            peer[key.."Groups"]=votes
+            NeedForGreedPeers[name]=peer
+        end
     end
-    local changed=G.changeFlag(name,key,value,true)
+    local changed=not saved and G.changeFlag(name,key,value,true)
     if not changed and not origin and not repeatReport then return end
     received[id]=value
-    if changed then queue=nil end
+    if not saved then G.invalidateSharing() end
     G.received=G.received+1
     if reporter and reporter~="-" and not reporters[reporter] then
         reporters[reporter]=true
@@ -131,13 +146,13 @@ end
 local function receive(body,channel,sender)
     if not enabled(channel) or sender==me or sender==UnitName("player") then return end
     local count=G.received
-    for row in body:gmatch("[^;]+") do accept(row,sender) end
+    for row in body:gmatch("[^;]+") do accept(row,sender,channel=="INSTANCE_CHAT" and "PARTY" or channel) end
     if count~=G.received then G.refreshSharing() end
 end
 
--- Rebuild from first-hand records only. Keep independent groups separate,
--- while newest change per reason remains the active policy.
-local function outgoing()
+-- Recent first-hand changes get priority. A separate stable order
+-- carries older and relayed revisions, never a new date or sender ID.
+local function outgoing(relay)
     local messages,seen={},{}
     local now=time()
     local function add(name)
@@ -156,25 +171,85 @@ local function outgoing()
             for id,value in pairs(mark[key.."Groups"] or {}) do votes[id]=G.latest(votes[id],value) end
             local id=mark[key.."Origin"] or ""
             votes[id]=G.latest(votes[id],mark[key])
+            if relay then
+                local found=false
+                for pair,value in pairs(peer[key.."Groups"] or {}) do
+                    votes[pair]=G.latest(votes[pair],value)
+                    if value==peer[key] then found=true end
+                end
+                if not found then votes[""]=G.latest(votes[""],peer[key]) end
+            end
             local latest=peer[key]
             for _,value in pairs(votes) do latest=G.latest(latest,value) end
             for origin,value in pairs(votes) do
                 -- Never redistribute superseded accusations after a clear.
-                if value==latest or (value>0)==(latest>0) and origin~="" then
+                if (relay or math.abs(value)>=now-3600)
+                    and (value==latest or (value>0)==(latest>0) and origin~="") then
                     local code=value<0 and "un"..key or key
                     local body=name..":"..code..":"..math.abs(value)..(origin~="" and ":"..origin or "")
-                    messages[#messages+1]={body=body,at=math.abs(value)}
+                    messages[#messages+1]={body=body,at=math.abs(value),id=name..":"..key..":"..origin}
                 end
             end
         end
     end
     for name in pairs(G.reputations()) do add(name) end
     for name in pairs(NeedForGreedMarks) do add(name) end
+    if relay then
+        for name in pairs(NeedForGreedPeers) do add(name) end
+    end
     table.sort(messages,function(a,b)
+        if relay then return a.id<b.id end
         if a.at~=b.at then return a.at>b.at end
         return a.body<b.body
     end)
     return messages
+end
+
+local function transmit(channel,route,batch)
+    local ok,success,result=pcall(bus.send,"NFG","flag",route,table.concat(batch,";"))
+    if ok and success then
+        for _,body in ipairs(batch) do sent[channel][body]=true end
+        return true
+    end
+    issue((result==3 or result==8) and "Throttled" or result==11 and "Chat restricted" or "Send failed")
+end
+
+-- A cursor is a stable sort key, not an array offset. Removal of the
+-- previous row or insertion behind it cannot skip the next row. Revisit
+-- earlier keys on wrap. Advance only when the API accepted the batch.
+local function page(channel,route)
+    backlog=backlog or outgoing(true)
+    local cursor=NeedForGreedRelay[channel] or ""
+    local batch,bytes,last={},0
+    for _,record in ipairs(backlog) do
+        if record.id>cursor and not sent[channel][record.body] then
+            if bytes+#record.body>200 or #batch==4 then break end
+            batch[#batch+1]=record.body
+            bytes=bytes+#record.body+1
+            last=record.id
+        end
+    end
+    if not last then
+        NeedForGreedRelay[channel]=nil
+    elseif transmit(channel,route,batch) then
+        NeedForGreedRelay[channel]=last
+        return true
+    else return false end
+end
+
+local function relay()
+    local failed,sentAny=false,false
+    if ready and not pending then
+        for channel in pairs(channels) do
+            local route=enabled(channel) and target(channel)
+            if route then
+                local success=page(channel,route)
+                if success==false then failed=true elseif success then sentAny=true end
+            end
+        end
+        if sentAny and not failed then issue(nil) end
+    end
+    C_Timer.After(failed and 90 or math.random(22,32),relay)
 end
 
 -- Coalesce updates. At most 200 bytes per route every 3 seconds, then
@@ -197,14 +272,7 @@ local function flush()
                 end
             end
             if #batch>0 then
-                local ok,success,result=pcall(bus.send,"NFG","flag",route,table.concat(batch,";"))
-                if ok and success then
-                    for _,body in ipairs(batch) do sent[channel][body]=true end
-                    more=true
-                else
-                    failed=true
-                    issue((result==3 or result==8) and "Throttled" or result==11 and "Chat restricted" or "Send failed")
-                end
+                if transmit(channel,route,batch) then more=true else failed=true end
             end
         end
     end
@@ -219,8 +287,12 @@ local function flush()
     else burst=0 end
 end
 
+function G.invalidateSharing()
+    queue,backlog=nil,nil
+end
+
 function G.queueSharing()
-    queue=nil
+    G.invalidateSharing()
     if ready and not pending and (enabled("PARTY") or enabled("GUILD")) then
         pending,retries=true,0
         C_Timer.After(math.random(4,10),flush)
@@ -270,8 +342,10 @@ end
 
 function G.startSharing(name)
     me,bus=name,SwicUI.share
+    NeedForGreedRelay=NeedForGreedRelay or {}
     G.configureSharing()
     refresh()
+    C_Timer.After(math.random(32,42),relay)
     local f=CreateFrame("Frame")
     for _,event in ipairs({"GROUP_FORMED","GROUP_JOINED","GROUP_LEFT","PLAYER_GUILD_UPDATE"}) do
         f:RegisterEvent(event)

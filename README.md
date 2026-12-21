@@ -145,10 +145,11 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   when known are sent. No roster or raw ID is included. Hover Wi-Fi for
   details or uncheck **Shared** to hide reports. Settings shows delivery
   problems, reports received and distinct reporting characters since login
-  or reload. These are not account or install counts. Peer reports are not
-  verified or forwarded.
+  or reload. These are not account or install counts. Peer reports are unverified. The addon slowly
+  relays them between enabled groups without changing their source or date.
   Newest change wins per flag. A known flag that is cleared still triggers
-  a **Previously flagged** alert for seven days. Delivery is best effort.
+  a **Previously flagged** alert for seven days. Login removes flags and
+  clears older than six calendar months without deleting roll history.
   Known alts stay local and cannot clear their own flags. The two live-test
   characters Zgonislaw Pudlowski and Major Flockup can test self-clears;
   neither is exempt from detection or the seven-day warning.
@@ -177,12 +178,18 @@ Offline examples with sample characters and loot. Amber warnings are enabled.
 
 ## Sharing cadence
 
-Only your own observations and manual changes go out. Messages are
-batched up to 200 bytes per channel, three seconds apart, with a minute
-pause after six batches. Group changes are coalesced. A staggered hourly
-refresh gives returning members another chance to receive reports.
-The latest change from each party and reporter pair is kept separately.
-Requiring two distinct parties and two distinct reporters is not enabled. The server can restrict or drop addon messages.
+New first-hand reports take priority: at most 200 bytes per route every
+three seconds, with a minute pause after six batches. Roster changes are
+coalesced. Older reports and received changes use a rolling sync of up to
+four records (200 bytes) every 22–32 seconds per enabled route. Guild and
+party save their progress separately across reloads and restarts. An hourly
+refresh lets the next pass reach players who came online later.
+
+A forwarded change keeps its original timestamp, party and reporter tokens.
+For the same player, reason and source pair, repeats add no entries and
+newer changes replace older ones. A clear wins a tie. Two independent
+reports are not required yet. This is best-effort addon traffic, not a
+verified identity system or a guarantee of delivery.
 
 ## Development
 

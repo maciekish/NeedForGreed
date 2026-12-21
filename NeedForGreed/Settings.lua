@@ -143,8 +143,8 @@ function G.settings(db, host, opts, class, book)
         toggle("needWarnings","Red Need warnings","Unusable or not equipped")
         toggle("frequentNeeds","Frequent Need rolls","3 in a row or >50% after 6 rolls")
         toggle("groupAlerts","Group alerts","Private warning on rejoining")
-        toggle("shareGuild","Guild sharing","Name, reason and date only")
-        toggle("shareParty","Party sharing","Name, reason and date only")
+        toggle("shareGuild","Guild sharing","Relay flags, clears and short IDs")
+        toggle("shareParty","Party sharing","Relay flags, clears and short IDs")
         general.rows[#general.rows+1]={key="received",label=L("Reports received"),detail=L("Since login or reload"),
             icon="I",value=tostring(G.received)}
         general.rows[#general.rows+1]={key="reporters",label=L("Unique reporters"),detail=L("Since login or reload"),

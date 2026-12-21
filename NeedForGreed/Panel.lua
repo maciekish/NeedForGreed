@@ -1183,6 +1183,7 @@ end
 
 function G.changed(event)
     G.needRuns,G.verdicts=nil,nil
+    G.invalidateSharing()
     if event then tracker:RollChanged(event) end
     if queued then return end
     queued = true
@@ -1251,6 +1252,7 @@ function G.login(history,home)
     if prefs.enabled.shareGuild==nil then prefs.enabled.shareGuild=true end
     NeedForGreedMarks=NeedForGreedMarks or {}
     NeedForGreedPeers=NeedForGreedPeers or {}
+    G.purgeFlags()
     G.startAlerts()
     G.startSharing(me)
     local function journal() open("Ledger") end

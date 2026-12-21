@@ -2,7 +2,7 @@ local root = os.getenv("SWICUI_DIR") or "../SwicUI"
 local wow = dofile(root.."/tests/wow.lua")
 local F = getmetatable(UIParent).__index
 local sim = {wow=wow, clock=1797794000, drops={}, links={}, zone="The Deadmines", secret={}}
-local listeners, timers
+local listeners, timers, slow
 function F:GetScrollChild() return self.child end
 function F:GetChildren()
     local list = {}
@@ -32,11 +32,16 @@ function sim.flush()
     timers = {}
     for _,fn in ipairs(batch) do fn() end
 end
+function sim.flushSlow()
+    local batch=slow
+    slow={}
+    for _,fn in ipairs(batch) do fn() end
+end
 C_Timer = {}
 function C_Timer.After(t,fn)
     -- The fast event replay advances short callbacks only. Long periodic
     -- resync is driven by an explicit clock in the transport tests.
-    if t<3000 then timers[#timers+1]=fn end
+    if t<20 then timers[#timers+1]=fn elseif t<3000 then slow[#slow+1]=fn end
 end
 C_Item = {}
 local colors = {[0]="9d9d9d","ffffff","1eff00","0070dd","a335ee","ff8000","e6cc80","00ccff","00ccff"}
@@ -49,7 +54,7 @@ function C_Item.GetItemQualityByID(link) return sim.quality[link] end
 function C_Item.IsItemDataCachedByID(id) return sim.cached==id end
 function C_Item.RequestLoadItemDataByID(id) sim.requests[id]=(sim.requests[id] or 0)+1 end
 function C_Item.GetItemIconByID(id) return sim.texture end
-function time() return sim.clock end
+function time(t) return t and os.time(t) or sim.clock end
 function GetTime() return sim.clock end
 date = os.date
 function GetRealmName() return "Forever" end
@@ -89,7 +94,7 @@ LOOT_ROLL_WON_NO_SPAM_GREED="%s won with Greed (%d): %s"
 LOOT_ROLL_ALL_PASSED="Everyone passed on: %s"
 function sim.load(legacyDrawer)
     wow.reset()
-    listeners,timers,SlashCmdList={},{},{}
+    listeners,timers,slow,SlashCmdList={},{},{},{}
     wow.loadAddon(root.."/SwicUI","SwicUI")
     if legacyDrawer then
         -- Model the released library ignoring the newer drawer option.

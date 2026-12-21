@@ -40,6 +40,7 @@ assert(not sim.G.localChanges(name,"J",sim.clock),"published before final rolls 
 assert(sim.G.localChanges(name,"J",sim.clock+121)==six.at)
 six.players[name].choice="Pass"
 sim.clock=sim.clock+121
+sim.flushSlow()
 sim.flush()
 assert(not read(),"3/6 is not a majority")
 assert(not sim.G.localChanges(name,"J",sim.clock),"sent despite late correction")
