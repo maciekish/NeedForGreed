@@ -18,7 +18,7 @@ end
 local function window(first,last)
     local count=0
     for _,f in ipairs(sim.wow.frames) do
-        if f:IsVisible() and f.data and f.data.drop and
+        if f:IsVisible() and f.data and f.data.drop and f:GetParent()==panel.viewport:GetScrollChild() and
             f:GetBottom()<panel.viewport:GetTop()-.01 and f:GetTop()>panel.viewport:GetBottom()+.01 then
             local i=tonumber(sim.G.item(f.data.drop):match("%d+"))
             assert(i<=first and i>=last, "wrong drop: "..i)
@@ -35,7 +35,8 @@ local function wheel(delta)
     panel:Fire("OnMouseWheel",delta)
 end
 add(1)
-SlashCmdList.NEEDFORGREED("ledger")
+SlashCmdList.NEEDFORGREED()
+tick(.4)
 window(1,1)
 local one = panel:GetHeight()
 add(2)
@@ -70,66 +71,100 @@ assert(vp:GetVerticalScroll()<down,"reversal continued in the wrong direction")
 for _=1,24 do wheel(-1) end
 tick(.6)
 window(8,6)
+local book = NeedForGreedSettingsPanel
+assert(panel.bar.ratio==1 and panel.bar.expanded)
+assert(visible(function(f) return f.text=="8–10 of 10" end))
+sim.shift=true
 click("Drop 6")
-tick(.3)
+assert(sim.linked==db[6].link and not book:IsShown())
+sim.shift=false
+click("Drop 6")
+assert(book:IsShown() and book:GetWidth()>panel:GetWidth() and book:GetHeight()==578)
+assert(visible(function(f) return f.data and f.data.key=="drop0" and f.data.drop==db[6] end))
 click("‹  Back to Ledger")
-tick(.3)
+assert(book.viewport:GetHeight()==height*10)
+assert(visible(function(f) return f.data and f.data.drop==db[1] end))
 window(8,6)
 wheel(1)
 tick(.05)
 assert(vp:GetVerticalScroll()>0 and vp:GetVerticalScroll()<height)
-assert(vp:GetHeight()==3*height)
+tick(1)
+click("‹")
+tick(1)
+click("›")
+tick(1)
+click("7–9 of 10")
+tick(1)
+window(15,13)
 local box=visible(function(f) return f.kind=="EditBox" end)
 box:SetText("#2")
-assert(not panel.body:GetScript("OnUpdate") and vp:GetVerticalScroll()==0)
-tick(.08)
-assert(panel:GetHeight()>one and panel:GetHeight()<one+2*height,"shrink did not animate")
-tick(.3)
-window(2,2)
-box:SetText("Uldaman")
-tick(.3)
-for _=1,30 do wheel(-1) end
-tick(.6)
-window(3,1)
-box:SetText("")
-tick(.3)
-window(15,13)
-click("Wins")
-tick(.3)
-window(15,13)
-for _=1,24 do wheel(-1) end
-tick(.6)
-window(8,6)
+assert(visible(function(f) return f.data and f.data.drop==db[2] end))
+book:Hide()
+assert(box:GetText()=="" and not box:HasFocus())
+panel.bar.progressButton:Click()
+assert(book:IsShown() and box:IsVisible())
+book:Hide()
 assert(#db==15 and sim.G.lifetime(db,"Iris-Forever",{})[1].both.n==15)
-click("Ledger")
-box:SetText("#2")
-tick(.04)
-panel:Hide()
-assert(not panel:GetScript("OnUpdate"))
-SlashCmdList.NEEDFORGREED()
-window(15,13)
-print("PASS smooth fractional wheel, reversal, 3 visible, 10 recent, all-time search and stats, scroll, back, animated resize and interruption")
+print("PASS independent tracker, fractional wheel, reversal, 3 visible, 10 recent, full journal and animated resize")
 
--- A short screen at maximum scale can fit less than three rows.
 local screen=UIParent:GetHeight()
-UIParent:SetHeight(400)
+UIParent:SetHeight(230)
 NeedForGreedPrefs.scalePercent=125
 panel:Resize()
 tick(.5)
-local function checkBottom(i)
-    for _=1,30 do wheel(-1) end
-    tick(.6)
-    local f=assert(visible(function(row) return row.data and row.data.drop==db[i] end),"missing oldest row")
-    assert(f:GetBottom()>=vp:GetBottom()-.01 and f:GetTop()<=vp:GetTop()+.01,
-        "oldest matching result is clipped")
-end
-checkBottom(6)
-box:SetText("Uldaman")
-tick(.5)
-checkBottom(1)
+for _=1,30 do wheel(-1) end
+tick(.6)
+local f=assert(visible(function(row) return row.data and row.data.drop==db[6] end),"missing oldest row")
+assert(f:GetBottom()>=vp:GetBottom()-.01 and f:GetTop()<=vp:GetTop()+.01,"oldest drop is clipped")
 UIParent:SetHeight(screen)
 NeedForGreedPrefs.scalePercent=75
 panel:Resize()
 tick(.5)
-window(3,1)
-print("PASS short-screen scroll limits, filtered archive and resize back to three rows")
+window(8,6)
+print("PASS short-screen scroll limits and resize back to three rows")
+
+for _,dock in ipairs({"LEFT","RIGHT","TOP","BOTTOM","CENTER"}) do
+    local prefs = NeedForGreedPrefs
+    prefs.drawerDock,prefs.drawerAnchor,prefs.drawerX,prefs.drawerY=dock,dock,0,0
+    sim.load()
+    panel=NeedForGreedPanel
+    local bar=panel.bar
+    local side=dock=="LEFT" or dock=="RIGHT"
+    assert(bar:IsShown() and not panel:IsShown() and not bar.expanded)
+    assert(side and bar.side==dock or not side and not bar.side and bar:GetHeight()==42)
+    local toggle=sim.wow.find(function(b) return b:GetParent()==bar and b.kind=="Button" and not b.tip end)
+    toggle:Click()
+    tick(.08)
+    assert(bar.expanded and panel:IsShown() and (side and panel:GetWidth()<384 or not side and panel:GetHeight()<164))
+    toggle:Click()
+    tick(.04)
+    assert(panel:IsClosing())
+    toggle:Click()
+    tick(.5)
+    assert(panel:IsShown() and not panel:IsClosing() and panel:GetWidth()==384 and panel:GetHeight()==164)
+    if dock=="BOTTOM" then assert(bar.growsUp) end
+    window(15,13)
+    toggle:Click()
+    sim.G.changed()
+    sim.flush()
+    tick(.5)
+    assert(not panel:IsShown() and bar:IsShown() and not bar.expanded)
+end
+print("PASS shared Preflight drawer, four edges and floating, toggle, interruption and collapsed updates")
+SlashCmdList.NEEDFORGREED()
+tick(1)
+SlashCmdList.NEEDFORGREED()
+tick(.1)
+panel:Fire("OnEvent","UI_SCALE_CHANGED")
+assert(not panel:IsShown() and not panel.bar.expanded,"resizing reopened a closing drawer")
+db[#db+1]={at=sim.clock,link="|Hitem:888|h[Roll]|h",place="Caverns",players={}}
+SlashCmdList.NEEDFORGREED()
+tick(1)
+SlashCmdList.NEEDFORGREED("settings")
+sim.wow.find(function(f) return f.navKey=="Theme" end):Click()
+sim.wow.find(function(f) return f.data and f.data.key=="parchment" end).clean:Click()
+local value=sim.wow.find(function(f) return f.data and f.data.drop==db[#db] end).value
+local r,g,b=value:GetTextColor()
+local dim=panel.theme.colors.dim
+assert(r==dim[1] and g==dim[2] and b==dim[3],"stale tracker color")
+print("PASS interrupted collapse during resize and live palette change")

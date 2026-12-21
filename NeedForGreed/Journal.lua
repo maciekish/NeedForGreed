@@ -82,19 +82,22 @@ end
 
 -- A multiword search must match the same participant: "Iris need lost"
 -- must not match Iris passing while another player's Need lost.
-function G.query(db, view, query, person)
-    local terms, first, last = {}, "", "9999-12-31"
+function G.query(db, view, query, person, today, reverse)
+    local terms, first, last, itemID = {}, "", "9999-12-31"
     for word in lower(query):gmatch("%S+") do
         local op, day = word:match("^(%a+):(%d%d%d%d%-%d%d%-%d%d)$")
         if op == "from" then first = day
         elseif op == "to" then last = day
+        elseif word:match("^#%d+$") then itemID = word:sub(2)
         else terms[#terms+1] = word end
     end
     local list, totals = {}, {}
-    for i=#db,1,-1 do
+    for i=reverse and 1 or #db,reverse and #db or 1,reverse and 1 or -1 do
         local d = db[i]
         local day = date("%Y-%m-%d",d.at)
-        if day >= first and day <= last and (view ~= "Wins" or d.winner) and
+        if day >= first and day <= last and (not today or day==today) and
+            (not itemID or itemID==select(2,G.item(d))) and
+            (view ~= "Wins" or (d.winner and (not person or d.winner==person))) and
             (not person or d.players[person]) then
             local base, found = "", #terms == 0
             if not found then

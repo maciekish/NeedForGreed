@@ -16,8 +16,7 @@ local function add(winner, mine, theirs, other)
     db[#db+1]={at=sim.clock-86400*#db,place="Deadmines",link="|Hitem:5194|h[Axe]|h",winner=winner,
         players={[me]={choice=mine},[rex]={choice=theirs},[alt]={choice=other},[pip]={choice="Pass"}}}
 end
-SlashCmdList.NEEDFORGREED()
-click("Lifetime")
+SlashCmdList.NEEDFORGREED("lifetime")
 assert(not box() and label("Edit favorites  ·  0/2"))
 assert(row(me..":Need").data.value=="—" and row(me..":Greed").data.detail=="0 wins  ·  0 losses")
 click("Edit favorites  ·  0/2")
@@ -73,11 +72,11 @@ assert(prefs.theme=="parchment" and prefs.enabled.minimap==false)
 print("PASS lifetime W/L, filters, account history, realms, self, removal, limit, reload and zero attempts")
 for i=1,40 do db[1].players["Player"..i.."-Forever"]={choice="Pass"} end
 click("Edit favorites  ·  2/2")
-assert(label("Page 1 / 2"))
+assert(label("43 players  ·  Page 1 / 2"))
 click("Next  ›")
-assert(label("Page 2 / 2"))
+assert(label("43 players  ·  Page 2 / 2"))
 box():SetText("not a name")
-assert(label("No matching players.") and not label("Page 2 / 2"))
+assert(label("No matching players.") and not label("43 players  ·  Page 2 / 2"))
 box():SetText("Rex-Other")
 assert(row(alt) and not row(rex))
 box():Fire("OnEscapePressed")
@@ -98,7 +97,7 @@ local width=frame.GetUnboundedStringWidth
 local measured=false
 function frame:GetUnboundedStringWidth()
     if self.text:find("Both  0W / 0L",1,true) then
-        assert(self.font==NeedForGreedPanel.theme.fonts.group,"wrong Lifetime header font")
+        assert(self.font==NeedForGreedSettingsPanel.theme.fonts.group,"wrong Lifetime header font")
         measured=true
     end
     return width(self)
@@ -110,10 +109,10 @@ assert(measured and heading.titleText:GetText():find("…  ·  Both  0W / 0L",1,
 assert(row(long..":Need").tip:find(long,1,true))
 print("PASS long realm names preserve totals in the active header font")
 heading:Click()
-NeedForGreedPanel.viewport:Fire("OnUpdate",1)
+NeedForGreedSettingsPanel.viewport:Fire("OnUpdate",1)
 assert(not row(long..":Need") and row(me..":Greed"))
 heading:Click()
-NeedForGreedPanel.viewport:Fire("OnUpdate",1)
+NeedForGreedSettingsPanel.viewport:Fire("OnUpdate",1)
 assert(row(long..":Need").value:GetText()=="—")
 -- Character preferences change independently; the account ledger stays put.
 NeedForGreedPrefs = nil

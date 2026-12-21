@@ -1,6 +1,10 @@
 local _, G = ...
 local UI = SwicUI
-local pages = {{key="General", name="General"}, {key="Theme", name="Theme"}}
+local pages = {
+    {key="Ledger", name="Ledger"}, {key="Wins", name="Wins"},
+    {key="Players", name="Players"}, {key="Lifetime", name="Lifetime"},
+    {key="General", name="General", divider=true}, {key="Theme", name="Theme"},
+}
 
 local function themeGroups(db, active, class)
     local byID, groups = {}, {}
@@ -30,48 +34,45 @@ local function themeGroups(db, active, class)
     return groups
 end
 
-function G.settings(db, host, opts, class)
+-- Journal and settings share one independently placed, screen-clamped window.
+function G.settings(db, host, opts, class, book)
     local showMinimap = host.ui.minimap(db, opts.open)
-    local f, selected
     local pos = db.settingsPosition or {anchor="CENTER", x=0, y=0}
     db.settingsPosition = pos
     pos.enabled, pos.scalePercent, pos.theme = {drawer=false}, db.scalePercent, host.theme.id
-
-    local function draw()
-        local general = {key="General", name="General", rows={
-            {key="minimap", label="Minimap button", detail="Right-click for settings", on=db.enabled.minimap},
-        }}
-        local themes = {key="Theme", name="Theme", children=themeGroups(db, host.theme.id, class)}
-        local start, query = f:LayoutSearch(f:Layout(2, false, "Settings"), true)
-        local search = query ~= ""
-        f:Navigation(pages, not search and selected or nil)
-        local groups = search and {general, themes} or selected == "Theme" and themes.children or {general}
-        f:Render(groups, {start=start, flat=not search and selected ~= "Theme", empty="No matching settings"})
-    end
-    local function selectPage(page)
-        f:ResetSearch()
-        f:ResetScroll()
-        selected = page
-        f:Show()
-        draw()
-    end
-    local function click(row, _, artistic)
+    local f
+    local function click(row, group, artistic)
         if row.preview then
             db.classTheme = row.key == "auto"
             local id = (artistic and row.variant or row.preview).id
             host:SetTheme(id)
             f:SetTheme(id)
-        else
+        elseif row.key=="minimap" then
             db.enabled.minimap = not row.on
             showMinimap(db.enabled.minimap)
-            draw()
+            book.redraw()
+        else
+            book.click(row)
         end
     end
-    local function open() selectPage("General") end
     f = UI.new({
         id="NeedForGreedSettings", title=opts.title, tabs=opts.tabs, logo=opts.logo,
-        open=open, select=open, redraw=draw, sidebar=selectPage, click=click,
+        open=opts.open, select=opts.open, redraw=book.redraw, sidebar=book.select,
+        click=click, iconClick=opts.iconClick,
         scaleChanged=function(n) db.scalePercent=n; host:Resize() end,
     }, pos)
-    return open
+    function f:ShowSection(key, subtitle)
+        local settings = key=="General" or key=="Theme"
+        local start, query = self:LayoutSearch(self:Layout(2,false,subtitle),settings)
+        self:Navigation(pages,query=="" and key or nil)
+        self.foot:SetShown(settings)
+        if not settings then return start end
+        local general = {key="General", name="General", rows={
+            {key="minimap", label="Minimap button", detail="Left-click for tracker, right-click for settings", on=db.enabled.minimap},
+        }}
+        local themes = {key="Theme", name="Theme", children=themeGroups(db, host.theme.id, class)}
+        local groups = query~="" and {general, themes} or key=="Theme" and themes.children or {general}
+        self:Render(groups, {start=start, flat=query=="" and key~="Theme", empty="No matching settings"})
+    end
+    return f
 end

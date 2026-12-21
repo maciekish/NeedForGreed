@@ -1,8 +1,9 @@
 """Offline only. Exercise the TOC against sibling SwicUI/Preflight checkouts."""
+import os
 import sys
 from pathlib import Path
 from PIL import Image
-sys.path.insert(0,str(Path('../Preflight/tools').resolve()))
+sys.path.insert(0,str((Path(os.getenv('PREFLIGHT_DIR','../Preflight'))/'tools').resolve()))
 import preview
 from preview import LuaRuntime, measure, render
 
@@ -27,9 +28,15 @@ function Frame:GetUnboundedStringWidth()
     return measure(self.font,self.fs,self.text,self:GetEffectiveScale()/PixelUtil.GetPixelToUIUnitFactor())
 end
 local names = {'Iris','Fenn','Dusk','Bramble','Pip'}
-local items = {'Emberstone Staff','Smite’s Mighty Hammer','Cookie’s Stirring Rod','Cape of the Brotherhood',
-    'Blackened Defias Armor','Cruel Barb','Taskmaster Axe','Gold-flecked Gloves','Corsair’s Overshirt',
-    'Thief’s Blade','Buzz Saw','Lavishly Jeweled Ring'}
+local items = {'Living Branch','Smite’s Mighty Hammer','Orb of Deception','Medallion of Faith',
+    'Black Dragonscale','Cold Iron Pick','Reinforced Lockbox','Shadowgem','Gnarled Wand',
+    'Stone Hammer','Frozen Orb','Royal Pendant'}
+-- Representative icons from the renderer’s reviewed offline fixture.
+local icons = {"inv_misc_branch_01","inv_hammer_20","inv_misc_orb_05","inv_jewelry_talisman_06",
+    "inv_misc_monsterscales_08","inv_pick_02","inv_box_01","inv_misc_gem_amethyst_02"}
+function C_Item.GetItemIconByID(id)
+    return "Interface\\\\Icons\\\\"..icons[(id-5101)%#icons+1]
+end
 local drops = {}
 for i,title in ipairs(items) do
     local d={at=1797794000-300*i,place='The Deadmines',players={},link='|Hitem:'..(5100+i)..'|h['..title..']|h'}
@@ -37,7 +44,7 @@ for i,title in ipairs(items) do
     local winType = i%3==0 and 'Greed' or 'Need'
     for j,name in ipairs(names) do
         local choice=j==winner and winType or (j+i)%3==0 and 'Pass' or winType=='Need' and j%2==0 and 'Need' or 'Greed'
-        d.players[name..'-Forever']={class=({'HUNTER','MAGE','DRUID','ROGUE','WARRIOR'})[j],choice=choice,roll=choice~='Pass' and (winner==j and 95 or (j*12+i)%85) or nil}
+        d.players[name..'-Forever']={class=({'HUNTER','MAGE','DRUID','ROGUE','WARRIOR'})[j],choice=choice,roll=choice~='Pass' and (winner==j and 99-i or (j*12+i)%85) or nil}
     end
     d.winner=names[winner]..'-Forever'
     table.insert(drops,1,d)
@@ -48,49 +55,60 @@ function scene(theme,view,zoom)
     if view=='Lifetime' or view=='picker' then
         NeedForGreedPrefs.favorites={'Fenn-Forever','Dusk-Forever'}
     end
+    local dock = ({left="LEFT",right="RIGHT",top="TOP",bottom="BOTTOM"})[view]
+    if dock then
+        NeedForGreedPrefs.drawerAnchor, NeedForGreedPrefs.drawerDock = dock,dock
+        NeedForGreedPrefs.drawerX, NeedForGreedPrefs.drawerY = 0,0
+    end
     sim.load()
     UIParent:SetScale(zoom*PixelUtil.GetPixelToUIUnitFactor()/.75)
     Minimap:Hide()
-    if view=='General' or view=='Theme' then
-        SlashCmdList.NEEDFORGREED("settings")
-        local f=NeedForGreedSettingsPanel
+    local f=NeedForGreedSettingsPanel
+    local tracker=NeedForGreedPanel
+    tracker:Resize()
+    if dock or view=='drawer' or view=='empty' or view=='bar' then
+        if view~='bar' then SlashCmdList.NEEDFORGREED() end
+        tracker:Fire("OnUpdate",1)
+        tracker.bar:PointChevron(view~='bar',true)
+    else
+        tracker.bar:Hide()
+        local cmd=({General='settings',Theme='settings',rolls='ledger',picker='lifetime',new='lifetime',player='players'})[view] or view
+        SlashCmdList.NEEDFORGREED(cmd)
         f:Resize()
         f.body:Fire("OnUpdate",1)
-        sim.wow.find(function(b) return b.navKey==view end):Click()
         if view=='Theme' then
+            sim.wow.find(function(b) return b.navKey==view end):Click()
             local sel=sim.wow.find(function(b) return b.data and b.data.preview and b.data.on end)
             local gap=f.viewport:GetBottom()-sel:GetBottom()
             if gap>0 then f:Fire("OnMouseWheel",-math.ceil(gap/sel:GetHeight())) end
-        end
-    else
-        SlashCmdList.NEEDFORGREED((view=='new' or view=='picker') and 'lifetime' or view)
-        if view=='picker' then
+        elseif view=='picker' then
             sim.wow.find(function(b) return b.text=='Edit favorites  ·  2/2' end):GetParent():Click()
-        end
-        NeedForGreedPanel:Resize()
-        if view=='rolls' then
-            sim.wow.find(function(b) return b.data and b.data.key=='drop1' end):Click()
+        elseif view=='rolls' or view=='player' then
+            local key=view=='rolls' and 'drop1' or 'Fenn-Forever'
+            sim.wow.find(function(b) return b.data and b.data.key==key end):Click()
         elseif view=='Wins' then
             sim.wow.find(function(b) return b.kind=='EditBox' end):SetText('Fenn')
         end
     end
-    NeedForGreedPanel:Fire("OnUpdate",1)
     return sim.wow.frames
 end
 """)
 themes=[t.id for t in lua.globals().SwicUI.themes.values()]
 themes += [t+':art' for t in themes]
 if 'quick' in sys.argv:
-    themes=['HUNTER:art','parchment']
+    themes=['default','HUNTER','HUNTER:art','parchment']
 warnings=[]
-for k,views in enumerate([('Ledger','rolls','Wins'),('Players','empty'),('General','Theme'),('Lifetime','new','picker')]):
-    w,h=(216,265) if k!=2 else (246,238)
+count=0
+for k,views in enumerate([('drawer','bar','empty'),('left','right','top','bottom'),
+                          ('Ledger','rolls','Wins'),('Players','player','General','Theme'),('Lifetime','new','picker')]):
+    w,h=(282,184) if k<2 else (270,246)
     columns=4
     sheet=Image.new('RGB',(w*columns,h*((len(themes)+columns-1)//columns)*len(views)),'#263141')
     for i,theme in enumerate(themes):
         for j,view in enumerate(views):
-            zoom = 2 if theme in ('HUNTER:art','parchment') else 1
+            zoom = 2 if theme in ('default','HUNTER','HUNTER:art','parchment') else 1
             flags=set()
+            count+=1
             im=render(lua.globals().scene(theme,view,zoom),zoom,flags,view)
             if flags:
                 warnings.append((theme,view,sorted(flags)))
@@ -99,5 +117,5 @@ for k,views in enumerate([('Ledger','rolls','Wins'),('Players','empty'),('Genera
             sheet.paste(im,((i%columns)*w+(w-im.width)//2,((i//columns)*len(views)+j)*h+(h-im.height)//2))
     sheet.thumbnail((1260,2000))
     sheet.save(out/('sheet%d.jpg'%k),quality=90)
-print('Rendered',len(themes)*10,'layouts;',len(warnings),'with overflow:',warnings[:8])
+print('Rendered',count,'layouts;',len(warnings),'with overflow:',warnings[:8])
 if warnings: sys.exit(1)

@@ -1,8 +1,32 @@
 # Need for Greed
 
-Private WoW: Forever 1.60.1 addon. Requires standalone **SwicUI** (tested with 1.9.1).
-Open with **/nfg**, **/needforgreed** or the minimap die. The short alias is
-registered only when free. Right-click the die or click the gear for Settings.
+A group loot tracker and searchable roll journal for **World of Warcraft: Forever**.
+Find out who rolled Need, who passed, and where that sword went.
+
+[Download the latest release](https://github.com/maciekish/NeedForGreed/releases/latest) ·
+[Required: SwicUI](https://github.com/maciekish/SwicUI/releases/latest)
+
+## Install
+
+Install SwicUI 1.9.1 or newer, then install Need for Greed. In WowUp use
+**Install from URL** with each GitHub repository. For manual installation,
+extract both release ZIPs into `_forever_/Interface/AddOns`. The folders
+NeedForGreed and SwicUI should sit side by side. Restart the game.
+
+## At a glance
+
+* **/nfg** or **/needforgreed** toggles the drawer. You can also use the
+  chevron or the minimap die. Drag the header to any screen edge to dock
+  it, or away from the edges to float. Scroll smoothly through the last
+  ten drops, three at a time on screen. Click the range to return to the newest.
+* **Open journal** or **/nfg journal** opens the full history. Click any
+  recent drop to inspect it without moving the tracker. The header counts
+  your wins over decided Need and Greed attempts in those ten drops. Click
+  that counter to open the journal, even with the drawer collapsed.
+* Use the gear, right-click the minimap die or type **/nfg settings** for
+  preferences. Escape clears a focused search without closing either window.
+
+## Inside the journal
 
 * **Ledger** — each observed group roll, newest first. Click an item for
   participant choices, actual rolls when reported, winner, losses and passes.
@@ -10,15 +34,14 @@ registered only when free. Right-click the die or click the gear for Settings.
   date/time, zone, encounter when provided and item ID. Your wins say
   **Won** in gold. Other winners use their class color when known.
   Shift-click an item to insert its link into an open chat edit box.
-  Ledger and Wins show up to three items at once. Use the wheel to scroll
-  smoothly through the latest ten, or the footer buttons to jump three at
-  a time. Search reaches the entire archive. Height changes animate.
-  Escape clears a focused search without closing the window. Use the X
-  or /nfg to close the journal.
+  Switch between all dates and today, your rolls and everyone’s, or newest
+  and oldest first. Select **Item history** for every drop of the same item ID.
+  Step through adjacent drops or click a participant to see their history.
+  Back restores the previous search, page and scroll position.
 * **Wins** — confirmed winners only. Search a name to see what they won.
 * **Players** — Need, Greed and combined rates. Hover for the actual
-  wins/attempts and passes. Click to explore the player's matching drops.
-* **Lifetime** — type /nfg lifetime or open the fourth tab. Your current
+  wins/attempts and passes. Click for matching drops and a shortcut to add or remove a favorite.
+* **Lifetime** — type /nfg lifetime or open the Lifetime section. Your current
   character is always first. Choose **Edit favorites**, search by name or
   realm, click **Add** or **Remove**, then **Done**. Each character can
   save two other players. The totals include all recorded history, even
@@ -52,5 +75,7 @@ SavedVariables on logout or reload; the machine's existing file sync policy appl
 Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
 Run lua5.1 tests/check.lua. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
-Preview data never enters the installed addon. Only install the NeedForGreed/
-subdirectory. Do not publish a private build.
+CI uses SwicUI v1.9.1 and the offline renderer from Preflight v1.4.0.
+Set PREFLIGHT_DIR to use a different checkout path. Preview data and
+representative icons never enter the installed addon. The tagged release
+workflow packages only the NeedForGreed folder, plus separate WowUp metadata.

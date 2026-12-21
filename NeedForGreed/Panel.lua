@@ -1,18 +1,17 @@
 local _, G = ...
 local UI = SwicUI
 local icon = "Interface\\AddOns\\NeedForGreed\\Dice"
-local views, size = {"Ledger","Wins","Players","Lifetime"}, 30
-local visible, recent = 3, 10
-local db, realm, panel, settings, c
-local view, page, selected, person, returnPage = "Ledger", 1
-local nav, search, prompt, clear, back, nextPage, prevPage, count, measure
-local me, favorites, editing
+local size = 30
+local db, realm, tracker, panel, c, measure
+local me, favorites
+local view, page, person, selected, editing = "Ledger", 1
+local stack, results, today, mine, reverse = {}
+local bar, search, prompt, clear, help, back, manage, picker, filter, hint
+local sidebar, footer, count, nextPage, prevPage
+local draw, open, selectView, refreshing
+local wheel
 local winGold = {1,.82,0}
 local bold = UI.media.."Faces\\caudex.ttf"
-local journalBar, manage, picker, filter, hint
-local draw, results
-local position, target, limit, totalItems = 0, 0, 0, 0
-
 local function logo(parent,x,y,n)
     local badge = parent:CreateTexture(nil,"ARTWORK")
     badge:SetPoint("TOPLEFT",x,-y)
@@ -26,10 +25,10 @@ local function short(name)
 end
 
 -- Fit proportional fonts at the actual scale; never split a UTF-8 character.
-local function fit(text,width,font,suffix)
-    local theme = panel.theme
+local function fit(text,width,font,suffix,host)
+    local theme = (host or panel).theme
     suffix = suffix or ""
-    local units = PixelUtil.GetNearestPixelSize(theme.sizes[font],measure:GetEffectiveScale(),1)
+    local units = PixelUtil.GetNearestPixelSize(theme.sizes[font],(host or panel):GetEffectiveScale(),1)
     measure:SetFont(theme.fonts[font] or theme.fonts.body,units,"")
     measure:SetText(text..suffix)
     if measure:GetUnboundedStringWidth() <= width then return text..suffix end
@@ -61,7 +60,7 @@ local function wonBy(d)
     return d.winner==me and "You won" or "Won by "..d.winner
 end
 
-local function itemRow(d,index)
+local function itemRow(d,index,compact)
     local label, id = G.item(d)
     local winner = d.winner
     local summary = d.allPassed and "All passed" or "Unresolved"
@@ -73,10 +72,12 @@ local function itemRow(d,index)
     local tip = info(d)
     if winner then tip = tip.."\n"..wonBy(d).."  ·  "..choice(d.players[winner]) end
     local line = date("%Y-%m-%d",d.at).."  ·  "..d.place
-    if view == "Wins" and winner then
+    if compact then
+        line = date("%H:%M",d.at).."  ·  "..d.place
+    elseif winner and not person then
         line = choice(d.players[winner]).."  ·  "..line
     end
-    if person then
+    if person and not compact then
         summary = G.outcome(d,person)
         if summary == "Lost" then
             summary = personal and "You" or short(winner)
@@ -86,17 +87,18 @@ local function itemRow(d,index)
         end
         line = choice(d.players[person]).."  ·  "..line
     end
-    if selected then line = date("%Y-%m-%d  %H:%M",d.at).."  ·  "..d.place end
+    if selected and not compact then line = date("%Y-%m-%d  %H:%M",d.at).."  ·  "..d.place end
     -- Standalone SwicUI rows let short readouts return space to the label.
-    local m = panel.theme.metrics
-    local value = fit(summary,m.valueWidth-5,"value")
+    local host = compact and tracker or panel
+    local m = host.theme.metrics
+    local value = fit(summary,m.valueWidth-5,"value",nil,host)
     local reserved = math.max(46,math.ceil(measure:GetUnboundedStringWidth())+4)
-    local room = m.width-m.padding-m.rowText-reserved-12
-    return {key="drop"..index, drop=d, label=label, name=fit(label,room,"name"),
-        detail=fit(line,room,"detail"), value=value,
+    local room = compact and m.width-m.padding-m.rowText-reserved-12 or m.width-180
+    return {key="drop"..index, drop=d, label=label, name=fit(label,room,"name",nil,host),
+        detail=fit(line,room,"detail",nil,host), value=value,
         color=color, personal=personal, iconTip=label,
         texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
-        tip=tip.."\n"..(selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link")}
+        tip=tip.."\n"..(not compact and selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link")}
 end
 
 local function rolls(d)
@@ -112,10 +114,10 @@ local function rolls(d)
             result = wonBy(d)
         end
         local title = name==me and "You" or short(name)
-        rows[#rows+1] = {key="roll"..i, label=name==me and "You" or name, name=fit(title,200,"name"),
+        rows[#rows+1] = {key="roll"..i, participant=name, score=p.roll, label=name==me and "You" or name, name=fit(title,200,"name"),
             personal=won and name==me, winnerName=won and color,
             detail=choice(p), value=value, muted=pass, icon=won and "C" or pass and "" or "I",
-            color=(won or outcome=="Lost") and color or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d)}
+            color=(won or outcome=="Lost") and color or pass and c.dim or c.gold, tip=choice(p).."  ·  "..result.."\n"..info(d).."\nClick for player history."}
     end
     return rows
 end
@@ -139,16 +141,16 @@ local function lifetimeGroups()
         local combined = ("  ·  Both  %dW / %dL  ·  %s"):format(
             s.both.wins,s.both.n-s.both.wins,G.rate(s.both))
         local name = short(s.name)..(i==1 and " (You)" or "")
-        local title = fit(name,325,"group",combined)
+        local title = fit(name,380,"group",combined)
         local rows = {}
         for j,key in ipairs({"Need","Greed"}) do
             local counter = s[key]
             local wins, losses = counter.wins, counter.n-counter.wins
             local detail = wins..(wins==1 and " win" or " wins").."  ·  "..
                 losses..(losses==1 and " loss" or " losses")
-            rows[j] = {key=s.name..":"..key, label=key, detail=detail, value=G.rate(counter),
+            rows[j] = {key=s.name..":"..key, player=s.name, score=counter.n>0 and 100*wins/counter.n or nil, label=key, detail=detail, value=G.rate(counter),
                 icon="I", color=counter.n==0 and c.dim or c.mint,
-                tip=s.name.."\n"..breakdown(key,counter).."\nPasses and unresolved rolls excluded."}
+                tip=s.name.."\n"..breakdown(key,counter).."\nPasses and unresolved rolls excluded. Click for player history."}
         end
         groups[i] = {key=s.name,name=title,rows=rows}
     end
@@ -170,177 +172,6 @@ local function favoriteRow(name)
         tip=full and "Remove a favorite to free a slot." or pinned and "Remove from Lifetime." or "Add to Lifetime."}
 end
 
-local function stopWheel(keep)
-    panel.body:SetScript("OnUpdate",nil)
-    if not keep then position = 0 end
-    target = position
-end
-
-local function reset(keep)
-    stopWheel(keep)
-    panel:ResetScroll()
-    search:ClearFocus()
-    filter:ClearFocus()
-end
-
-local function selectView(key)
-    reset()
-    view, selected, person, page, editing = key, nil, nil, 1, false
-    draw()
-end
-
-local function click(row)
-    if row.candidate then
-        local index = favoriteIndex(row.candidate)
-        if index then table.remove(favorites,index)
-        elseif #favorites < 2 then favorites[#favorites+1] = row.candidate end
-        draw()
-    elseif row.drop then
-        if IsModifiedClick("CHATLINK") then
-            HandleModifiedItemClick(row.drop.link)
-        elseif not selected then
-            reset(true)
-            selected = row.drop
-            draw()
-        end
-    elseif row.player then
-        reset()
-        person, returnPage, page = row.player, page, 1
-        draw()
-    end
-end
-
-local function goBack()
-    reset(selected)
-    if selected then selected = nil
-    elseif person then person, page = nil, returnPage end
-    draw()
-end
-
-local function items()
-    return not selected and (person or view=="Ledger" or view=="Wins")
-end
-
--- Recycle one clipped row as we cross each edge. Keep the final three
--- rows bound even on a short screen so resizing cannot strand the last.
-local function base()
-    return math.min(math.floor(position),math.max(0,totalItems-visible))
-end
-
-local function offset()
-    panel.viewport:SetVerticalScroll((position-base())*panel.theme.metrics.rowHeight)
-    if limit>0 then
-        local span = math.ceil(totalItems-limit)
-        local first = math.min(totalItems-span,math.floor(position+.5))+1
-        count:SetText(first.."–"..(first+span-1).." of "..totalItems)
-        prevPage:SetShown(position>0)
-        nextPage:SetShown(position<limit)
-    end
-end
-
-local function changePage(button)
-    reset(true)
-    if items() then
-        position = math.max(0,math.min(limit,position+button.delta*visible))
-        target = position
-    else
-        page = page+button.delta
-    end
-    draw()
-end
-
-local function controls(top)
-    local u, m = panel.ui, panel.theme.metrics
-    local body, W = panel.body, m.width
-    local scroll = panel:GetScript("OnMouseWheel")
-    -- Fractional deltas, frame-rate-independent easing and immediate
-    -- reversal. The body clock leaves SwicUI's window slide independent.
-    local function step(_,dt)
-        local old = base()
-        position = target+(position-target)*math.exp(-22*dt)
-        if math.abs(target-position)<.003 then
-            position = target
-            body:SetScript("OnUpdate",nil)
-        end
-        if old~=base() then draw(true) else offset() end
-    end
-    panel:SetScript("OnMouseWheel",function(self,delta)
-        if not items() then return scroll(self,delta) end
-        if (target-position)*delta>0 then target = position end
-        target = math.max(0,math.min(limit,target-delta*.6))
-        if position~=target then body:SetScript("OnUpdate",step) end
-    end)
-    measure = body:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    measure:Hide()
-    nav = u.place(CreateFrame("Frame",nil,body),0,top,W,80)
-    local width = W/#views
-    for i,key in ipairs(views) do
-        local b = u.button(nav,(i-1)*width,0,width,32,function() selectView(key) end)
-        b.textLabel = u.label(b,0,0,width,32,"tab",c.dim,"CENTER",key)
-        b.line = u.fill(b,16,30,width-32,2,c.gold)
-        nav[key] = b
-    end
-    local bar = u.place(CreateFrame("Frame",nil,nav),0,32,W,46)
-    journalBar = bar
-    search = u.input(bar,14,W-62,false)
-    search:SetMaxLetters(128)
-    search:SetTextInsets(9,32,0,0)
-    prompt = u.label(search,9,0,W-102,30,"input",c.dim,"LEFT","Item, player, dungeon, YYYY-MM-DD…")
-    clear = u.button(bar,W-80,8,32,30,function()
-        search:SetText("")
-        search:SetFocus()
-    end)
-    u.symbol(clear,"X",6,5,20,20,"clear",c.dim)
-    local help = u.button(bar,W-44,8,30,30)
-    u.symbol(help,"I",3,3,24,24,"status",c.gold)
-    help.title = "Search this journal"
-    help.tip = "Scroll the latest 10. Search all recorded rolls.\nCombine words: Iris need lost\nItem name or #ID, player, dungeon, boss, date\nRange: from:2026-12-01 to:2026-12-20\nWins searches winners. Players shows rates for matching rolls."
-    search:SetScript("OnTextChanged",function()
-        stopWheel()
-        page = 1
-        panel:ResetScroll()
-        if panel:IsShown() then draw() end
-    end)
-    search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
-    search:SetScript("OnEscapePressed",function(self) self:ClearFocus(); self:SetText("") end)
-    local function togglePicker()
-        reset()
-        editing, page = not editing, 1
-        filter:SetText("")
-        draw()
-    end
-    manage = u.button(nav,0,32,W,46,togglePicker)
-    manage.caption = u.label(manage,0,0,W,46,"tab",c.gold,"CENTER")
-    picker = u.place(CreateFrame("Frame",nil,nav),0,32,W,46)
-    filter = u.input(picker,14,W-96,false)
-    filter:SetMaxLetters(64)
-    hint = u.label(filter,9,0,W-114,30,"input",c.dim,"LEFT","Find player or realm…")
-    filter:SetScript("OnTextChanged",function()
-        if not editing then return end
-        page = 1
-        panel:ResetScroll()
-        draw()
-    end)
-    filter:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
-    filter:SetScript("OnEscapePressed",togglePicker)
-    local done = u.button(picker,W-78,8,68,30,togglePicker)
-    u.label(done,0,0,68,30,"tab",c.gold,"CENTER","Done")
-    panel:HookScript("OnHide",function()
-        stopWheel()
-        filter:ClearFocus()
-        search:ClearFocus()
-        search:SetText("")
-    end)
-    back = u.button(body,0,top,W,36,goBack)
-    back.caption = u.label(back,16,0,W-32,36,"tab",c.gold)
-    prevPage = u.button(panel.foot,0,0,102,38,changePage)
-    nextPage = u.button(panel.foot,W-102,0,102,38,changePage)
-    prevPage.delta, nextPage.delta = -1, 1
-    u.label(prevPage,0,0,102,38,"tab",c.gold,"CENTER","‹  Prev")
-    u.label(nextPage,0,0,102,38,"tab",c.gold,"CENTER","Next  ›")
-    count = u.label(panel.foot,102,0,W-204,38,"footer",c.dim,"CENTER")
-end
-
 local function showItem(data,button)
     if not data or not data.drop then return end
     GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
@@ -354,15 +185,26 @@ end
 
 -- Only customize this window's pooled SwicUI rows. Restore the regular
 -- face before the next layout measures a different winner in that slot.
-local highlighted = {}
-local function dressRows()
+local function undress(host)
+    for label,font in pairs(host.boldLabels) do
+        if label:GetFont()==bold then label:SetFont(unpack(font)) end
+        host.boldLabels[label] = nil
+    end
+end
+
+local function dressRows(panel)
     for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
+            if data.score and data.score>0 then
+                if not r.meter then r.meter = panel.ui.fill(r,46,39,1,2,c.mint) end
+                r.meter:SetWidth(math.max(1,224*math.min(data.score,100)/100))
+                r.meter:Show()
+            elseif r.meter then r.meter:Hide() end
             if data.drop then r.iconButton:SetScript("OnEnter",hoverItem) end
             if data.winnerName then r.name:SetTextColor(unpack(data.winnerName)) end
             if data.personal then
-                highlighted[r.value] = {r.value:GetFont()}
+                panel.boldLabels[r.value] = {r.value:GetFont()}
                 local size = PixelUtil.GetNearestPixelSize(14,r:GetEffectiveScale(),1)
                 r.value:SetFont(bold,size,"")
             end
@@ -370,112 +212,445 @@ local function dressRows()
     end
 end
 
-draw = function(reuse)
+-- Recycle the fourth, clipped row while the first three slide. The
+-- tracker's clock never shares state with the archive or its scroll bar.
+local function trackerControls()
+    local u, m = tracker.ui, tracker.theme.metrics
+    local foot, body = tracker.foot, tracker.body
+    local position, target, limit, total = 0, 0, 0, 0
+    local function stop()
+        body:SetScript("OnUpdate",nil)
+        position, target = 0, 0
+    end
+    local function move(button)
+        target = math.max(0,math.min(limit,button.delta and target+button.delta or 0))
+        if target~=position then body:SetScript("OnUpdate",tracker.step) end
+    end
+    local prev = u.button(foot,6,0,36,38,move)
+    local range = u.button(foot,42,0,104,38,move)
+    local next = u.button(foot,146,0,36,38,move)
+    prev.delta, next.delta = -3, 3
+    prev.tip, next.tip, range.tip = "Three newer drops", "Three older drops", "Jump to latest"
+    u.label(prev,0,0,36,38,"title",c.gold,"CENTER","‹")
+    u.label(next,0,0,36,38,"title",c.gold,"CENTER","›")
+    local text = u.label(range,0,0,104,38,"footer",c.dim,"CENTER")
+    local launch = u.button(foot,192,1,m.width-192,37,function() open("Ledger") end)
+    u.fill(launch,0,6,1,25,c.edge)
+    u.label(launch,0,0,m.width-192,37,"tab",c.gold,"CENTER","Open journal  ›")
+
+    local function base()
+        return math.min(math.floor(position),math.max(0,total-3))
+    end
+    local function offset()
+        tracker.viewport:SetVerticalScroll((position-base())*m.rowHeight)
+        local span = math.ceil(total-limit)
+        local first = math.min(total-span,math.floor(position+.5))+1
+        text:SetText(limit>0 and first.."–"..(first+span-1).." of "..total
+            or total.." recent "..(total==1 and "drop" or "drops"))
+        prev:SetShown(position>0)
+        next:SetShown(position<limit)
+    end
+    function tracker:UpdateCounter(expanded)
+        local attempts, wins = 0, 0
+        for i=#db,math.max(1,#db-9),-1 do
+            local d = db[i]
+            local p = d.players[me]
+            if p and d.winner and (p.choice=="Need" or p.choice=="Greed") then
+                attempts = attempts+1
+                if d.winner==me then wins = wins+1 end
+            end
+        end
+        self:SetProgress({total=attempts,missing=attempts-wins,
+            progressTip="Your wins / decided Need and Greed rolls in the latest 10 drops. Click for the full journal."},expanded)
+    end
+    function tracker:Refresh()
+        local before = self:IsShown() and self:GetHeight()
+        local transition = self:Restore()
+        total = math.min(#db,10)
+        local rows = {}
+        for i=base()+1,math.min(total,base()+4) do
+            rows[#rows+1] = itemRow(db[#db-i+1],i,true)
+        end
+        local start = self:Layout(1,true)
+        self.foot:Show()
+        self:LayoutSearch(start,false)
+        undress(self)
+        self:Render({{key="Recent",rows=rows}}, {start=start, flat=true, wholeRows=true,
+            empty="Your first group roll will appear here."})
+        dressRows(self)
+        local extra = self.viewport:GetHeight()-3*m.rowHeight
+        if extra>0 then
+            self.viewport:SetHeight(3*m.rowHeight)
+            self:SetHeight(self:GetHeight()-extra)
+        end
+        limit = math.max(0,total-self.viewport:GetHeight()/m.rowHeight)
+        position, target = math.min(limit,position), math.min(limit,target)
+        offset()
+        local after = self:GetHeight()
+        if transition then self:Reveal(transition)
+        elseif before and before~=after then
+            local chrome = after-self.viewport:GetHeight()
+            self:Slide(before,after,before>chrome and before<after and {} or nil)
+        end
+    end
+    function tracker.step(_,dt)
+        local old = base()
+        position = target+(position-target)*math.exp(-22*dt)
+        if math.abs(target-position)<.003 then
+            position = target
+            body:SetScript("OnUpdate",nil)
+        end
+        if old~=base() then tracker:Refresh() else offset() end
+    end
+    tracker:SetScript("OnMouseWheel",function(_,delta)
+        if (target-position)*delta>0 then target = position end
+        move({delta=-delta*.6})
+    end)
+    tracker:HookScript("OnHide",function()
+        stop()
+        tracker:UpdateCounter(false)
+    end)
+end
+
+local function reset()
+    panel:ResetScroll()
+    search:ClearFocus()
+    filter:ClearFocus()
+end
+
+local function setQuery(text)
+    refreshing = true
+    search:SetText(text)
+    panel:ResetSearch()
+    refreshing = false
+end
+
+-- Keep the exact list context, including scroll offset, through nested
+-- drop -> player -> drop navigation. The history is local to this window.
+local function push()
+    stack[#stack+1] = {view=view, page=page, selected=selected, person=person,
+        query=search:GetText(), today=today, mine=mine, reverse=reverse,
+        label=selected and "rolls" or person and short(person) or view,
+        offset=panel.viewport:GetVerticalScroll()}
+    reset()
+end
+
+local function goBack()
+    local last = table.remove(stack)
+    reset()
+    view, page, selected, person = last.view, last.page, last.selected, last.person
+    today, mine, reverse = last.today, last.mine, last.reverse
+    setQuery(last.query)
+    draw()
+    wheel(panel,-last.offset/panel.theme.metrics.rowHeight)
+end
+
+selectView = function(key)
+    reset()
+    stack, view, page, selected, person, editing = {}, key, 1, nil, nil, false
+    today, mine, reverse = false, false, false
+    setQuery(search:GetText())
+    draw()
+end
+
+local function favorite(name)
+    local index = favoriteIndex(name)
+    if index then table.remove(favorites,index)
+    elseif #favorites<2 and name~=me then favorites[#favorites+1]=name end
+    draw()
+end
+
+local function click(row)
+    if row.candidate then
+        favorite(row.candidate)
+    elseif row.drop then
+        if IsModifiedClick("CHATLINK") then
+            HandleModifiedItemClick(row.drop.link)
+        elseif not selected then
+            push()
+            selected = row.drop
+            draw()
+        end
+    elseif row.player or row.participant then
+        local keep = view=="Players" and not selected
+        push()
+        if not keep then
+            setQuery("")
+            today = false
+        end
+        person, selected, page, mine, reverse = row.player or row.participant, nil, 1, false, false
+        draw()
+    end
+end
+
+local function togglePicker()
+    reset()
+    editing, page = not editing, 1
+    filter:SetText("")
+    draw()
+end
+
+local function changePage(button)
+    reset()
+    if selected then
+        selected = results[button.index]
+        page = math.ceil(button.index/size)
+        stack[#stack].page, stack[#stack].offset = page, ((button.index-1)%size)*panel.theme.metrics.rowHeight
+    else
+        page = page+button.delta
+    end
+    draw()
+end
+
+local function option(button)
+    local key = button.key
+    if key=="pin" then return favorite(person) end
+    if key=="item" then
+        push()
+        local _, id = G.item(selected)
+        setQuery("#"..id)
+        view, person, selected = "Ledger", nil, nil
+        today, mine, reverse = false, false, false
+    elseif key=="winner" then
+        return click({participant=selected.winner})
+    elseif key=="today" then today = not today
+    elseif key=="mine" then mine = not mine
+    elseif key=="reverse" then reverse = not reverse end
+    reset()
+    page = 1
+    draw()
+end
+
+local function controls()
+    local u, m = panel.ui, panel.theme.metrics
+    local body, W, top = panel.body, m.width, m.settingsHeader+m.progress
+    wheel = panel:GetScript("OnMouseWheel")
+    measure = body:CreateFontString(nil,"OVERLAY","GameFontNormal")
+    measure:Hide()
+    bar = u.place(CreateFrame("Frame",nil,body),0,top,W,44)
+    search = u.input(bar,14,W-62,false)
+    search:SetMaxLetters(128)
+    search:SetTextInsets(9,32,0,0)
+    prompt = u.label(search,9,0,W-102,30,"input",c.dim,"LEFT","Item, player, dungeon, date or #ID…")
+    clear = u.button(bar,W-80,8,32,30,function()
+        search:SetText("")
+        search:SetFocus()
+    end)
+    u.symbol(clear,"X",6,5,20,20,"clear",c.dim)
+    help = u.button(bar,W-44,8,30,30)
+    u.symbol(help,"I",3,3,24,24,"status",c.gold)
+    help.title = "Search the entire journal"
+    help.tip = "Combine words: Iris need lost\nItem name or #ID, player, dungeon, boss, date\nRange: from:2026-12-01 to:2026-12-20\nWins searches winners. Players uses matching rolls."
+    search:SetScript("OnTextChanged",function()
+        if refreshing or not panel:IsShown() then return end
+        page = 1
+        panel:ResetScroll()
+        draw()
+    end)
+    search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    search:SetScript("OnEscapePressed",function(self) self:ClearFocus(); self:SetText("") end)
+    manage = u.button(body,0,top,W,44,togglePicker)
+    manage.caption = u.label(manage,0,0,W,44,"tab",c.gold,"CENTER")
+    picker = u.place(CreateFrame("Frame",nil,body),0,top,W,44)
+    filter = u.input(picker,14,W-96,false)
+    filter:SetMaxLetters(64)
+    hint = u.label(filter,9,0,W-114,30,"input",c.dim,"LEFT","Find player or realm…")
+    filter:SetScript("OnTextChanged",function()
+        if not editing then return end
+        page = 1
+        panel:ResetScroll()
+        draw()
+    end)
+    filter:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    filter:SetScript("OnEscapePressed",togglePicker)
+    local done = u.button(picker,W-78,8,68,30,togglePicker)
+    u.label(done,0,0,68,30,"tab",c.gold,"CENTER","Done")
+    back = u.button(body,0,top,W,44,goBack)
+    back.caption = u.label(back,16,0,W-32,44,"tab",c.gold)
+    footer = u.place(CreateFrame("Frame",nil,body),0,m.settingsHeight-m.footerHeight,W,m.footerHeight)
+    u.fill(footer,0,0,W,1,c.edge)
+    prevPage = u.button(footer,0,0,102,38,changePage)
+    nextPage = u.button(footer,W-102,0,102,38,changePage)
+    prevPage.delta, nextPage.delta = -1, 1
+    u.label(prevPage,0,0,102,38,"tab",c.gold,"CENTER","‹  Prev")
+    u.label(nextPage,0,0,102,38,"tab",c.gold,"CENTER","Next  ›")
+    count = u.label(footer,102,0,W-204,38,"footer",c.dim,"CENTER")
+
+    sidebar = u.place(CreateFrame("Frame",nil,body),-m.sidebarWidth,top+6*m.navHeight+32,m.sidebarWidth-1,248)
+    u.fill(sidebar,16,0,160,1,c.edge)
+    sidebar.title = u.label(sidebar,16,8,160,24,"tab",c.gold)
+    for i=1,3 do
+        local y = 31+(i-1)*32
+        u.fill(sidebar,16,y+22,160,3,c.edge)
+        local b = u.button(sidebar,12,140+(i-1)*34,168,30,option)
+        u.fill(b,0,0,168,30,c.field)
+        b.caption = u.label(b,8,0,152,30,"tab",c.white,"CENTER")
+        sidebar[i] = {key=u.label(sidebar,16,y,80,20,"footer",c.dim),
+            value=u.label(sidebar,94,y,82,20,"footer",c.white,"RIGHT"),
+            line=u.fill(sidebar,16,y+22,160,3,i==3 and c.gold or c.mint,"ARTWORK"),button=b}
+    end
+    panel:HookScript("OnHide",function()
+        reset()
+        setQuery("")
+        stack, results, selected, person, editing = {}, nil, nil, nil, false
+    end)
+end
+
+local function action(i,key,text,on,tip)
+    local b = sidebar[i].button
+    b.key, b.tip = key, tip
+    b.caption:SetText(text)
+    b.caption:SetTextColor(unpack(on and c.gold or c.white))
+    b:Show()
+end
+
+local function meter(i,key,value,ratio)
+    local line = sidebar[i]
+    line.key:SetText(key)
+    line.value:SetText(value)
+    line.line:SetShown(ratio>0)
+    line.line:SetWidth(math.max(1,160*ratio))
+    line.button:Hide()
+end
+
+local function summary(lifetime)
+    if selected then
+        sidebar.title:SetText("Roll breakdown")
+        local totals, n = {Need=0,Greed=0,Pass=0}, 0
+        for _,p in pairs(selected.players) do
+            n = n+1
+            if totals[p.choice] then totals[p.choice] = totals[p.choice]+1 end
+        end
+        for i,k in ipairs({"Need","Greed","Pass"}) do
+            meter(i,k,totals[k].." / "..n,totals[k]/math.max(1,n))
+        end
+        action(1,"item","Item history",false,"See every drop with this item ID.")
+        if selected.winner then action(2,"winner","Winner history",false,wonBy(selected)) end
+        return
+    end
+    local s = G.lifetime(db,person or me,{})[1]
+    sidebar.title:SetText(person and person~=me and fit(short(person),156,"tab") or "Your lifetime")
+    for i,k in ipairs({"Need","Greed","both"}) do
+        local v = s[k]
+        meter(i,i==3 and "Combined" or k,G.rate(v),v.wins/math.max(1,v.n))
+    end
+    if lifetime or editing then return end
+    action(1,"today",today and "Today only" or "All dates",today,"Switch between today and all dates.")
+    if person and person~=me then
+        local pinned = favoriteIndex(person)
+        action(2,"pin",pinned and "Remove favorite" or #favorites<2 and "Add favorite" or "Favorites full",
+            pinned,#favorites>=2 and not pinned and "Free a slot in Lifetime." or "Manage this player in Lifetime.")
+    elseif not person and view~="Players" then
+        action(2,"mine",mine and (view=="Wins" and "My wins" or "My rolls") or "All players",mine,
+            "Switch between your character and everyone.")
+    end
+    if person or view~="Players" then
+        action(3,"reverse",reverse and "Oldest first" or "Newest first",reverse,"Reverse the order of drops.")
+    end
+end
+
+draw = function()
+    if refreshing then return end
+    local settings = view=="General" or view=="Theme"
     local mode = person and "Ledger" or view
-    local lifetime = mode == "Lifetime" and not editing
+    local lifetime = mode=="Lifetime" and not editing and not selected
     local query = editing and filter:GetText() or search:GetText()
-    local rows, total, pages = {}, 0, 1
-    local before = panel:IsShown() and panel:GetHeight()
+    local rows, total, pages, index = {}, 0, 1
+    undress(panel)
+    panel:Restore()
+    sidebar:SetShown(not settings)
+    footer:SetShown(not settings)
+    bar:SetShown(not settings and not selected and not person and not lifetime and not editing and #stack==0)
+    manage:SetShown(lifetime)
+    picker:SetShown(editing)
+    back:SetShown(#stack>0)
+    if settings then
+        panel:ShowSection(view,"Settings")
+        dressRows(panel)
+        return
+    end
     if lifetime then
         total = 1+#favorites
-    elseif selected then
-        rows = rolls(selected)
-        total = #rows-1
     else
-        local result = reuse==true and results or editing and G.candidates(db,me,favorites,query)
-            or G.query(db,mode,query,person)
-        total = #result
-        local first, last
-        if items() then
-            if query=="" then total = math.min(total,recent) end
-            results, totalItems = result, total
-            first = base()+1
-            last = math.min(total,first+visible)
+        results = editing and G.candidates(db,me,favorites,query)
+            or G.query(db,mode,query,person or mine and me,today and date("%Y-%m-%d",time()),reverse)
+        total = #results
+        pages = math.max(1,math.ceil(total/size))
+        page = math.max(1,math.min(pages,page))
+        if selected then
+            rows = rolls(selected)
+            for i,d in ipairs(results) do if d==selected then index=i; break end end
         else
-            pages = math.max(1,math.ceil(total/size))
-            page = math.max(1,math.min(pages,page))
-            first, last = (page-1)*size+1, math.min(total,page*size)
-        end
-        for i=first,last do
-            if editing then rows[#rows+1] = favoriteRow(result[i])
-            elseif mode == "Players" then rows[#rows+1] = stats(result[i])
-            else rows[#rows+1] = itemRow(result[i],i) end
+            for i=(page-1)*size+1,math.min(total,page*size) do
+                if editing then rows[#rows+1] = favoriteRow(results[i])
+                elseif mode=="Players" then rows[#rows+1] = stats(results[i])
+                else rows[#rows+1] = itemRow(results[i],i) end
+            end
         end
     end
-    panel:Restore()
     local subtitle = lifetime and "Lifetime wins and losses" or editing and ("Favorites  ·  "..#favorites.."/2")
-        or selected and (total.." participants") or person and short(person)
+        or selected and ((#rows-1).." participants") or person and short(person)
+        or #stack>0 and ("Item history  ·  "..query)
         or view=="Players" and "Win rates by player" or view=="Wins" and "Winner journal" or "Group loot journal"
-    local top = panel:Layout(1,false,fit(subtitle,195,"subtitle"))
-    panel:LayoutSearch(top,false)
-    nav:SetShown(not selected and not person)
-    for _,key in ipairs(views) do
-        nav[key].line:SetShown(view == key)
-        nav[key].textLabel:SetTextColor(unpack(view == key and c.gold or c.dim))
-    end
-    journalBar:SetShown(mode~="Lifetime")
-    manage:SetShown(lifetime)
+    local top = panel:ShowSection(view,fit(subtitle,420,"subtitle"))
+    summary(lifetime)
     manage.caption:SetText("Edit favorites  ·  "..#favorites.."/2")
-    picker:SetShown(editing)
     hint:SetShown(query=="")
     prompt:SetShown(query=="")
     clear:SetShown(query~="")
-    back:SetShown(not not (selected or person))
-    back.caption:SetText("‹  Back to "..(selected and person and short(person) or view))
+    if #stack>0 then back.caption:SetText(fit("‹  Back to "..stack[#stack].label,410,"tab")) end
     local noun = (mode=="Players" or editing) and "player" or mode=="Wins" and "win" or "drop"
-    count:SetText(pages>1 and ("Page "..page.." / "..pages) or
-        (total.." "..noun..(total==1 and "" or "s")))
-    prevPage:SetShown(page>1)
-    nextPage:SetShown(page<pages)
-    panel.foot:SetShown(not selected and not lifetime)
-    local empty = query ~= "" and "Nothing matches this search." or mode=="Wins" and "No confirmed wins yet."
+    local caption = total.." "..noun..(total==1 and "" or "s")
+    if selected then
+        caption = index and "Drop "..index.." of "..total or "Roll details"
+    elseif lifetime then caption = "All recorded rolls"
+    elseif pages>1 then caption = caption.."  ·  Page "..page.." / "..pages end
+    count:SetText(caption)
+    prevPage.index, nextPage.index = (index or 1)-1, (index or total)+1
+    prevPage:SetShown(selected and prevPage.index>0 or not selected and page>1)
+    nextPage:SetShown(selected and nextPage.index<=total or not selected and page<pages)
+    local empty = (query~="" or today or mine) and "Nothing matches this search." or mode=="Wins" and "No confirmed wins yet."
         or "Your first group roll will appear here."
     if editing then empty = query=="" and "No other players recorded yet." or "No matching players." end
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
-    for label,font in pairs(highlighted) do
-        if label:GetFont()==bold then label:SetFont(unpack(font)) end
-        highlighted[label] = nil
-    end
-    panel:Render(groups, {start=top+(nav:IsShown() and 80 or 36),
-        compact=lifetime or not not selected, flat=not lifetime, wholeRows=true, empty=empty})
-    if items() or selected then dressRows() end
-    if items() then
-        local height = visible*panel.theme.metrics.rowHeight
-        local extra = panel.viewport:GetHeight()-height
-        if extra>0 then
-            panel.viewport:SetHeight(height)
-            panel:SetHeight(panel:GetHeight()-extra)
-        end
-        limit = math.max(0,total-panel.viewport:GetHeight()/panel.theme.metrics.rowHeight)
-        position, target = math.min(limit,position), math.min(limit,target)
-        offset()
-    end
-    local after = panel:GetHeight()
-    if before and before~=after then
-        -- Slide from the actual on-screen height even during rapid edits.
-        -- Let the viewport follow the footer when there is room for it.
-        local chrome = after-panel.viewport:GetHeight()
-        panel:Slide(before,after,before>chrome and before<after and {} or nil)
-    end
+    panel:Render(groups,{start=top+44,flat=not lifetime,empty=empty})
+    dressRows(panel)
 end
 
 local queued
 function G.changed()
-    if queued or not panel:IsShown() then return end
+    if queued then return end
     queued = true
     C_Timer.After(.15,function()
         queued = nil
-        if panel:IsShown() then draw() end
+        local expanded = tracker:IsShown() and not tracker:IsClosing()
+        tracker:UpdateCounter(expanded)
+        if expanded then tracker:Refresh() end
+        if panel:IsShown() and view~="General" and view~="Theme" then draw() end
     end)
 end
 
-local function open(index)
-    if index == 2 then settings()
-    elseif not index and panel:IsShown() then panel:Hide()
-    else
-        selectView(type(index)=="string" and index or "Ledger")
+open = function(index)
+    if index==2 or type(index)=="string" then
+        selectView(index==2 and "General" or index)
         panel:Show()
+        if panel.Raise then panel:Raise() end
+    elseif tracker:IsShown() and not tracker:IsClosing() then
+        tracker:Slide(tracker:GetHeight(),0)
+    else
+        local closed = not tracker:IsShown()
+        tracker:UpdateCounter(true)
+        tracker:Refresh()
+        tracker:Show()
+        if closed then tracker:Slide(0,tracker:GetHeight()) end
     end
+end
+
+local function inspect(row)
+    if IsModifiedClick("CHATLINK") then return HandleModifiedItemClick(row.drop.link) end
+    setQuery("")
+    open("Ledger")
+    click(row)
 end
 
 function G.login(history,home)
@@ -486,26 +661,30 @@ function G.login(history,home)
     prefs.favorites = prefs.favorites or {}
     favorites = prefs.favorites
     prefs.enabled = prefs.enabled or {}
-    prefs.enabled.drawer = false
+    -- Old versions forced false; the tracker now always uses SwicUI's bar.
+    prefs.enabled.drawer = true
     if prefs.enabled.minimap == nil then prefs.enabled.minimap = true end
     local _, class = UnitClass("player")
     if prefs.classTheme and UI.hasTheme(class) then
         prefs.theme = prefs.theme and prefs.theme:match(":art$") and UI.variants[class].id or class
     end
-    local opts = {id="NeedForGreed", title="Need for Greed", tabs={"Ledger","Settings"},
-        standalone=true, logo=logo, icon=icon, open=open, select=open, redraw=draw, click=click, iconClick=showItem,
-        minimapTip="Left-click: journal. Right-click: settings."}
-    panel = UI.new(opts,prefs)
-    c = panel.theme.colors
-    controls(panel:Layout(1,false))
-    settings = G.settings(prefs,panel,opts,class)
-    -- SwicUI registers floating windows by default. Opt out only our two
-    -- frames; Escape still belongs to focused edit boxes and the game.
+    local opts = {id="NeedForGreed", title="Need for Greed", brand="Need for Greed", tabs={"Ledger","Settings"},
+        standalone=true, sideDrawers=true, logo=logo, icon=icon, open=open, select=open,
+        drawerBackground=UI.media.."Skies\\citadel",
+        redraw=function()
+            if tracker.bar.expanded then tracker:Refresh() else tracker:Hide() end
+        end,
+        progressClick=function() open("Ledger") end, click=inspect, iconClick=showItem,
+        minimapTip="Left-click: toggle tracker. Right-click: settings."}
+    tracker = UI.new(opts,prefs)
+    panel = G.settings(prefs,tracker,opts,class,{redraw=draw,click=click,select=selectView})
+    tracker.boldLabels, panel.boldLabels = {}, {}
+    c = tracker.theme.colors
+    controls()
+    trackerControls()
+    tracker:UpdateCounter(false)
     for i=#UISpecialFrames,1,-1 do
-        local key = UISpecialFrames[i]
-        if key=="NeedForGreedPanel" or key=="NeedForGreedSettingsPanel" then
-            table.remove(UISpecialFrames,i)
-        end
+        if UISpecialFrames[i]=="NeedForGreedSettingsPanel" then table.remove(UISpecialFrames,i) end
     end
     SLASH_NEEDFORGREED1 = "/needforgreed"
     local used
@@ -516,6 +695,6 @@ function G.login(history,home)
     if not used then SLASH_NEEDFORGREED2 = "/nfg" end
     SlashCmdList.NEEDFORGREED = function(text)
         local cmd = (text or ""):lower():match("^%s*(.-)%s*$")
-        open(({settings=2, players="Players", lifetime="Lifetime", wins="Wins", ledger="Ledger"})[cmd])
+        open(({settings=2, players="Players", lifetime="Lifetime", wins="Wins", ledger="Ledger", journal="Ledger"})[cmd])
     end
 end
