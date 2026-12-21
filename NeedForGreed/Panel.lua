@@ -300,7 +300,48 @@ local function trackerControls()
         prev:SetShown(position>0)
         next:SetShown(position<limit)
     end
+    -- The frame and scroll child already animate independently. Only the
+    -- header ticks during a temporary opening, using an absolute deadline.
+    local duration = 60
+    local deadline, lastSecond, nextPaint
+    local function countdown(left)
+        if tracker.bar.SetMeter then
+            tracker.bar:SetMeter(left/duration)
+        elseif lastSecond~=math.ceil(left) then
+            -- Older SwicUI builds couple the meter to the displayed count.
+            lastSecond = math.ceil(left)
+            tracker:SetProgress({total=duration,missing=duration-lastSecond,
+                progressTip="Seconds until the drawer closes. Click for the full journal."},true)
+        end
+    end
+    function tracker:CancelCountdown()
+        if not deadline then return end
+        deadline, lastSecond = nil, nil
+        self.bar:SetScript("OnUpdate",nil)
+        self:UpdateCounter(false)
+    end
+    local function tick()
+        local now = GetTime()
+        if tracker:IsClosing() then
+            tracker:CancelCountdown()
+        elseif now>=deadline then
+            tracker:CancelCountdown()
+            tracker:Slide(tracker:GetHeight(),0)
+        elseif now>=nextPaint then
+            nextPaint = now+.05
+            countdown(deadline-now)
+        end
+    end
+    function tracker:RollFinished()
+        if not self:IsShown() or self:IsClosing() then open(1)
+        elseif not deadline then return end
+        local now = GetTime()
+        deadline, nextPaint = now+duration, now+.05
+        self.bar:SetScript("OnUpdate",tick)
+        countdown(duration)
+    end
     function tracker:UpdateCounter(expanded)
+        if deadline and not self.bar.SetMeter then return end
         local attempts, wins = 0, 0
         for i=#db,math.max(1,#db-9),-1 do
             local d = db[i]
@@ -312,6 +353,7 @@ local function trackerControls()
         end
         self:SetProgress({total=attempts,missing=attempts-wins,hideProgress=true,
             progressTip="Your wins / decided Need and Greed rolls in the latest 10 drops. Click for the full journal."},expanded)
+        if deadline then countdown(math.max(0,deadline-GetTime())) end
     end
     function tracker:Refresh()
         local before = self:IsShown() and self:GetHeight()
@@ -358,6 +400,7 @@ local function trackerControls()
     end)
     tracker:HookScript("OnHide",function()
         stop()
+        tracker:CancelCountdown()
         tracker:UpdateCounter(false)
     end)
 end
@@ -668,7 +711,8 @@ draw = function()
 end
 
 local queued
-function G.changed()
+function G.changed(completed)
+    if completed then tracker:RollFinished() end
     if queued then return end
     queued = true
     C_Timer.After(.15,function()
@@ -685,7 +729,10 @@ open = function(index)
         selectView(index==2 and "General" or index)
         panel:Show()
         if panel.Raise then panel:Raise() end
-    elseif tracker:IsShown() and not tracker:IsClosing() then
+        return
+    end
+    tracker:CancelCountdown()
+    if tracker:IsShown() and not tracker:IsClosing() then
         tracker:Slide(tracker:GetHeight(),0)
     else
         local closed = not tracker:IsShown()

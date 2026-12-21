@@ -43,6 +43,7 @@ function C_Item.IsItemDataCachedByID(id) return sim.cached==id end
 function C_Item.RequestLoadItemDataByID(id) sim.requests[id]=(sim.requests[id] or 0)+1 end
 function C_Item.GetItemIconByID(id) return sim.texture end
 function time() return sim.clock end
+function GetTime() return sim.clock end
 date = os.date
 function GetNormalizedRealmName() return "Forever" end
 function UnitGUID() return sim.owner or "Player-01" end

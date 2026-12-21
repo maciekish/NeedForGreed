@@ -123,13 +123,12 @@ local function journal(saved)
 end
 
 local function corroborates(d,e,p)
-    if not d.hasRoster then return false end
     if e.action=="win" then return d.winner==e.name end
     if e.action=="all" then return d.allPassed end
-    return p and p.choice==e.choice and (not e.roll or e.roll==p.roll)
+    return d.hasRoster and p and p.choice==e.choice and (not e.roll or e.roll==p.roll)
 end
 
-local function selectDrop(link, field, at, event, place, key)
+local function selectDrop(link, field, at, event, place, key, result)
     if not itemID(link) then return end
     local best, score, copies = nil, nil, 0
     for _, d in ipairs(active) do
@@ -169,6 +168,10 @@ local function selectDrop(link, field, at, event, place, key)
                     elseif not event.choice or p.choice == event.choice then weight = weight+3 end
                     if event.action == "number" and p.roll then weight = weight-5 end
                 end
+            elseif field=="stamp" and (d.winner or d.allPassed) then
+                -- Reconcile the same chat result first. Otherwise prefer
+                -- an open copy over replacing a different confirmed winner.
+                weight = weight + ((d.winner or d.allPassed)==result and 8 or -8)
             end
             if ok and (not score or weight > score) then best, score = d, weight end
         end
@@ -197,15 +200,16 @@ local function chat(text)
     e.name = fullName(e.name)
     local d, overlap = selectDrop(e.link, "chatID", time(), e, nil, e.history)
     if not d then return end
-    if d.hasRoster and (overlap or d.closedAt) then return end
+    if d.hasRoster and (overlap or d.winner or d.allPassed) then return end
     d.chatID = e.history or d.chatID
     updatePlayer(d, e.name, e.choice, e.roll, false, e.name and G.classOf(e.name))
+    local resolved = d.closedAt or d.winner or d.allPassed
     if not d.winner and not d.allPassed then
         if e.action == "win" then d.winner = e.name
         elseif e.action == "all" then d.allPassed = true end
-        if d.winner or d.allPassed then d.closedAt = time() end
+        if d.winner or d.allPassed then d.closedAt = d.closedAt or time() end
     end
-    G.changed()
+    G.changed(not resolved and (d.winner or d.allPassed))
 end
 
 local states = Enum.EncounterLootDropRollState
@@ -214,12 +218,16 @@ local choices = states and {
     [states.Greed]="Greed", [states.Pass]="Pass", [states.Transmog]="Transmog",
 } or {}
 
+local function participantName(p)
+    if not p then return end
+    if known(p.isSelf) then return fullName(UnitName("player")) end
+    return fullName(known(p.playerName))
+end
+
 local function participant(d, p)
     if not p then return end
-    local name = fullName(known(p.playerName))
-    if known(p.isSelf) then name = fullName(UnitName("player")) end
+    local name = participantName(p)
     updatePlayer(d, name, choices[known(p.state)], known(p.roll), true, known(p.playerClass))
-    return name
 end
 
 local function snapshot(encounter, drop, boss, place)
@@ -227,37 +235,40 @@ local function snapshot(encounter, drop, boss, place)
     local link, start, key = known(drop.itemHyperlink), known(drop.startTime), known(drop.lootListKey)
     if not itemID(link) or not start or not key then return end
     local stamp = table.concat({encounter,key,start,itemID(link)},":")
-    local d = native[stamp]
+    local roster, won = known(drop.rollInfos) or {}, known(drop.winner)
+    local winner = participantName(won)
+    if not winner then
+        for _,person in ipairs(roster) do
+            if known(person.isWinner) then winner = participantName(person) end
+        end
+    end
+    local d, overlap = native[stamp]
     if not d then
         -- Both history timestamps are milliseconds; time() is seconds.
         local age = math.max(0,api.GetLootHistoryTime()-start)/1000
         -- Ignore expired encounters first encountered after zoning or login.
         if age > 240 then return true end
-        local overlap
-        d, overlap = selectDrop(link,"stamp",time()-math.floor(age),nil,place,tostring(key))
-        -- A rollID is not a lootListKey. Anonymous chat about identical
-        -- drops must not contaminate either authoritative roster.
-        if overlap then
-            d.players, d.chatID, d.winner, d.closedAt, d.allPassed = {}, nil, nil, nil, nil
-        end
+        d, overlap = selectDrop(link,"stamp",time()-math.floor(age),nil,place,tostring(key),winner or known(drop.allPassed))
         if not d.rollID then observed[d] = time() end
         d.link, d.stamp = link, stamp
         native[stamp] = d
     end
-    d.boss = boss or d.boss
-    local roster = known(drop.rollInfos) or {}
-    if #roster > 0 then d.hasRoster = true end
-    local winner
-    for _, person in ipairs(roster) do
-        local name = participant(d,person)
-        if known(person.isWinner) then winner = name end
+    local resolved = d.closedAt or d.winner or d.allPassed
+    if overlap then
+        -- A rollID is not a lootListKey. Rebuild ambiguous chat data from
+        -- the roster, but keep closedAt even while the snapshot is partial:
+        -- the final roster must not announce the same result twice.
+        d.players, d.chatID, d.winner, d.allPassed = {}, nil, nil, nil
     end
-    winner = participant(d,known(drop.winner)) or winner
+    d.boss = boss or d.boss
+    if #roster > 0 then d.hasRoster = true end
+    for _, person in ipairs(roster) do participant(d,person) end
+    participant(d,won)
     if winner or known(drop.allPassed) then
         d.winner, d.allPassed = winner, not winner or nil
         d.closedAt = d.closedAt or time()
     end
-    G.changed()
+    G.changed(not resolved and (d.winner or d.allPassed))
     return true
 end
 

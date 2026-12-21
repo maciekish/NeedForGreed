@@ -19,11 +19,16 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   chevron or the minimap die. Drag the header to any screen edge to dock
   it, or away from the edges to float. Scroll smoothly through the last
   ten drops, three at a time on screen. Click the range to return to the newest.
+* When a winner is confirmed or everyone passes, a closed drawer opens for
+  **60 seconds**. The header bar drains as it counts down. A new result
+  restarts that minute. Open the drawer yourself and it stays open, even if
+  you just closed a timed drawer.
 * **Open journal** or **/nfg journal** opens the full history. Click any
   recent drop to inspect it without moving the tracker. The header counts
   your wins over decided Need and Greed attempts in those ten drops. Click
   that counter to open the journal, even with the drawer collapsed.
-  Older SwicUI builds also draw a progress line along the header edge.
+  On older SwicUI builds, the countdown temporarily replaces the count
+  with seconds remaining out of 60.
 * Use the gear, right-click the minimap die or type **/nfg settings** for
   preferences. Escape clears a focused search without closing either window.
 
