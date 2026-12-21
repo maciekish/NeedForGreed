@@ -43,8 +43,12 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   No badge appears until the winning choice is known.
   Item names use WoW’s rarity colors in both the drawer and journal.
   Light themes add a thin outline to item names and colored winners.
-  Hover the icon for WoW's item tooltip, or the rest of the row for the
-  date/time, zone, encounter when provided and item ID. Your wins say
+  Hover the icon for WoW's item tooltip. Hover the rest of the row for
+  every player's choice and roll, highest score first. Names use class
+  colors when known. The actual winner is
+  marked even when a higher Greed roll lost to Need. Missing scores show
+  a dash and passes come last. The tooltip includes the time, location,
+  encounter when known and item ID. Your wins say
   **Won** in gold. Other winners use their class color when known.
   Shift-click an item to insert its link into an open chat edit box.
   Switch between all dates and today, your rolls and everyone’s, or newest

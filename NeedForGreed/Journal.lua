@@ -128,12 +128,19 @@ function G.query(db, view, query, person, today, reverse)
 end
 
 local priority = {Need=1,Transmog=2,Greed=3,Disenchant=4,Pass=5}
-function G.order(d)
+function G.order(d,byScore)
     local names = {}
     for name in pairs(d.players) do names[#names+1] = name end
     table.sort(names,function(a,b)
-        if a == d.winner or b == d.winner then return a ~= b and a == d.winner end
         local x,y = d.players[a],d.players[b]
+        if byScore then
+            -- A higher Greed roll can lose to Need. Sort by the reported
+            -- score, retaining the actual winner as the first tie-breaker.
+            local left = x.choice=="Pass" and -1 or x.roll or 0
+            local right = y.choice=="Pass" and -1 or y.roll or 0
+            if left~=right then return left>right end
+        end
+        if a == d.winner or b == d.winner then return a ~= b and a == d.winner end
         local u,v = priority[x.choice] or 6, priority[y.choice] or 6
         if u ~= v then return u < v end
         if x.roll ~= y.roll then return (x.roll or 0) > (y.roll or 0) end

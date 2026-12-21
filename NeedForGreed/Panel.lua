@@ -43,16 +43,25 @@ local function choice(p)
     return (p.choice or "Unknown")..(p.roll and "  "..p.roll or "")
 end
 
+local function details(d)
+    return date("%Y-%m-%d  %H:%M:%S",d.at).."\n"..d.place..
+        (d.boss and d.boss ~= d.place and "\n"..d.boss or "")
+end
+
 local function info(d)
     local title, id = G.item(d)
-    return title.."  #"..id.."\n"..date("%Y-%m-%d  %H:%M:%S",d.at).."\n"..d.place..
-        (d.boss and d.boss ~= d.place and "\n"..d.boss or "")
+    return title.."  #"..id.."\n"..details(d)
+end
+
+local function classColor(d,name)
+    local token = d.players[name].class or G.classOf(name)
+    if not token and name==me then token = select(2,UnitClass("player")) end
+    return RAID_CLASS_COLORS[token]
 end
 
 local function winnerColor(d)
     if d.winner==me then return winGold end
-    local token = d.players[d.winner].class or G.classOf(d.winner)
-    local color = RAID_CLASS_COLORS[token]
+    local color = classColor(d,d.winner)
     return color and {color.r,color.g,color.b} or c.white
 end
 
@@ -103,8 +112,6 @@ local function itemRow(d,index,compact)
         summary = personal and "Won" or short(winner)
         color = winnerColor(d)
     end
-    local tip = info(d)
-    if winner then tip = tip.."\n"..wonBy(d).."  ·  "..choice(d.players[winner]) end
     local line = date("%Y-%m-%d",d.at).."  ·  "..d.place
     if compact then
         line = date("%H:%M",d.at).."  ·  "..d.place
@@ -133,7 +140,8 @@ local function itemRow(d,index,compact)
         color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
         badgeTexture=winner and rollIcons[d.players[winner].choice],
         texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
-        tip=tip.."\n"..(not compact and selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link")}
+        tip="#"..id.."  ·  "..details(d),
+        hint=not compact and selected and "Shift-click to link item" or "Click for all rolls  ·  Shift-click to link"}
 end
 
 local function rolls(d)
@@ -218,6 +226,33 @@ local function hoverItem(button)
     showItem(button:GetParent().data,button)
 end
 
+-- SwicUI draws the item heading first. Add native columns only on hover,
+-- reading the current drop rather than the one that first used this row.
+local function rollTooltip(row)
+    row.normalEnter(row)
+    local data = row.data
+    local d = data and data.drop
+    if not d or GameTooltip:GetOwner()~=row then return end
+    local names = G.order(d,true)
+    GameTooltip:AddLine(" ")
+    if d.allPassed then GameTooltip:AddLine("All passed",1,.82,0)
+    elseif #names==0 then GameTooltip:AddLine("No rolls reported yet.",.75,.75,.75) end
+    for _,name in ipairs(names) do
+        local p = d.players[name]
+        local class = classColor(d,name)
+        local who = name==me and "You" or short(name)
+        local won, pass = name==d.winner, p.choice=="Pass"
+        if won then who = who.."  |cffffd140Won|r" end
+        local result = pass and "Pass" or (p.choice or "Unknown").."    "..(p.roll or "—")
+        local shade = pass and .65 or 1
+        GameTooltip:AddDoubleLine(who,result,class and class.r or 1,class and class.g or 1,
+            class and class.b or 1,shade,won and .82 or shade,won and .25 or shade)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(data.hint,.72,.76,.82)
+    GameTooltip:Show()
+end
+
 -- Only customize this window's pooled SwicUI rows. Restore the regular
 -- face before the next layout measures a different winner in that slot.
 local function undress(host)
@@ -226,9 +261,12 @@ local function undress(host)
         if face==bold or flags=="OUTLINE" then label:SetFont(unpack(font)) end
         host.styledValues[label] = nil
     end
+    -- Render hides the pooled rows (and their tooltip) before reuse.
+    local row = GameTooltip:IsShown() and GameTooltip:GetOwner()
+    if row and row.normalEnter and row.data then return row,row.data.drop end
 end
 
-local function dressRows(panel)
+local function dressRows(panel,hovered,drop)
     -- Preserve WoW's colors. Bright links, gold and class names need a
     -- thin dark edge on light backgrounds, not a different shade.
     local bg = panel.theme.colors.night
@@ -254,6 +292,11 @@ local function dressRows(panel)
             end
             local red,green,blue
             if data.drop then
+                if not r.normalEnter then
+                    r.normalEnter = r:GetScript("OnEnter")
+                    r:SetScript("OnEnter",rollTooltip)
+                end
+                if r==hovered and drop==data.drop and r:IsMouseOver() then rollTooltip(r) end
                 r.iconButton:SetScript("OnEnter",hoverItem)
                 red,green,blue = itemColor(data.drop.link)
             elseif data.winnerName and data.winnerName~=c.white then
@@ -376,10 +419,10 @@ local function trackerControls()
         end
         local start = self:Layout(1,true)
         self:LayoutSearch(start,false)
-        undress(self)
+        local hovered,drop = undress(self)
         self:Render({{key="Recent",rows=rows}}, {start=start, compact=true, flat=true, wholeRows=true,
             empty="Your first group roll will appear here."})
-        dressRows(self)
+        dressRows(self,hovered,drop)
         local extra = self.viewport:GetHeight()-3*m.rowHeight
         if extra>0 then
             self.viewport:SetHeight(3*m.rowHeight)
@@ -660,7 +703,7 @@ draw = function()
     local lifetime = mode=="Lifetime" and not editing and not selected
     local query = editing and filter:GetText() or search:GetText()
     local rows, total, pages, index = {}, 0, 1
-    undress(panel)
+    local hovered,drop = undress(panel)
     panel:Restore()
     sidebar:SetShown(not settings)
     footer:SetShown(not settings)
@@ -718,7 +761,7 @@ draw = function()
     if editing then empty = query=="" and "No other players recorded yet." or "No matching players." end
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
     panel:Render(groups,{start=top+44,flat=not lifetime,empty=empty})
-    dressRows(panel)
+    dressRows(panel,hovered,drop)
 end
 
 local queued

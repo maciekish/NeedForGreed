@@ -1,0 +1,89 @@
+local sim=dofile("tests/client.lua")
+local drawer,book=NeedForGreedPanel,NeedForGreedSettingsPanel
+local me,other="Iris-Forever","Fenn-Other"
+local d={place=sim.zone,owner=UnitGUID("player"),at=sim.clock,link="|Hitem:101|h[Sword]|h",winner=me,
+    players={[me]={choice="Need",roll=66},[other]={choice="Greed",roll=98,class="MAGE"},
+        ["Bramble-Forever"]={choice="Need",roll=66},["Ari-Forever"]={choice="Pass",class="DRUID"},
+        ["Pip-Forever"]={choice="Need"},["Skye-Forever"]={choice="Greed",roll=8,class="ROGUE"}}}
+local function add(drop)
+    table.insert(NeedForGreedDB,drop)
+    sim.G.changed()
+    sim.flush()
+end
+local function row(host,key)
+    return sim.wow.find(function(f) return f.data and f.data.key==key and f:GetParent()==host.viewport:GetScrollChild() end)
+end
+local lines={}
+local tooltip=GameTooltip
+local original=tooltip.SetText
+function tooltip:SetText(text,...)
+    lines={}
+    original(self,text,...)
+end
+function tooltip:AddDoubleLine(left,right,...)
+    lines[#lines+1]={left,right,...}
+end
+local classes={["Fenn-Other"]="MAGE",You="HUNTER",Ari="DRUID",Skye="ROGUE"}
+local function check(i,name,choice,score)
+    local l=assert(lines[i],"missing participant "..i)
+    assert(l[1]:find(name,1,true) and l[2]:find(choice,1,true),l[1].." / "..l[2])
+    local color=RAID_CLASS_COLORS[classes[name]] or {r=1,g=1,b=1}
+    assert(l[3]==color.r and l[4]==color.g and l[5]==color.b,l[1])
+    if score then assert(l[2]:match("(%d+)$")==tostring(score)) else assert(not l[2]:find("%d")) end
+end
+local function hover(host,key)
+    local r=row(host,key)
+    function r:IsMouseOver() return true end
+    r:Fire("OnEnter")
+    assert(tooltip:IsShown() and tooltip:GetOwner()==r)
+    return r
+end
+add(d)
+SlashCmdList.NEEDFORGREED()
+drawer:Fire("OnUpdate",1)
+local r=hover(drawer,"drop1")
+assert(#lines==6,"expected every participant in the tooltip")
+check(1,"Fenn-Other","Greed",98)
+check(2,"You","Need",66)
+check(3,"Bramble","Need",66)
+check(4,"Skye","Greed",8)
+check(5,"Pip","Need")
+check(6,"Ari","Pass")
+assert(not lines[1][1]:find("Won") and lines[2][1]:find("Won"))
+assert(sim.G.order(d)[1]==me,"changed the winner-first journal breakdown")
+d.players["Pip-Forever"].roll=99
+sim.G.changed()
+sim.flush()
+check(1,"Pip","Need",99)
+assert(#lines==6 and tooltip:IsShown())
+r:Fire("OnLeave")
+assert(not tooltip:IsShown())
+r.iconButton:Fire("OnEnter")
+assert(tooltip:GetOwner()==r.iconButton and tooltip.hyperlink==d.link)
+r.iconButton:Fire("OnLeave")
+for _,view in ipairs({"wins","ledger"}) do
+    SlashCmdList.NEEDFORGREED(view)
+    local item=hover(book,"drop1")
+    check(1,"Pip","Need",99)
+    item:Click()
+    hover(book,"drop0")
+    check(2,"Fenn-Other","Greed",98)
+    hover(book,"roll1")
+    assert(#lines==0,"tooltip leaked to a non-item row")
+end
+book:Hide()
+local pending={place=sim.zone,at=sim.clock,link="|Hitem:102|h[Ring]|h",players={}}
+add(pending)
+hover(drawer,"drop1")
+assert(#lines==0)
+pending.players[other]={choice="Pass",class="MAGE"}
+pending.allPassed=true
+sim.G.changed()
+sim.flush()
+assert(#lines==1)
+check(1,"Fenn-Other","Pass")
+GameTooltip:SetOwner(UIParent)
+sim.G.changed()
+sim.flush()
+assert(GameTooltip:GetOwner()==UIParent)
+print("PASS individual roll tooltip, score order, ties, pass, missing, live updates and icon isolation")
