@@ -9,6 +9,15 @@ end
 
 local function check(panel)
     local bar,mint=panel.bar,panel.theme.colors.mint
+    local journal=assert(bar.journalButton)
+    local gear=sim.wow.find(function(b) return b:GetParent()==bar and b.tip=="Settings" end)
+    assert(journal:IsVisible() and journal.tip=="Open journal")
+    assert(not panel:IsShown() or not panel.foot:IsShown())
+    if bar.side then
+        assert(bar.progressButton:GetBottom()>=journal:GetTop() and journal:GetBottom()>=gear:GetTop())
+    else
+        assert(bar.progressButton:GetRight()<=journal:GetLeft() and journal:GetRight()<=gear:GetLeft())
+    end
     local labels={}
     for _,f in ipairs(sim.wow.frames) do
         local parent=f:GetParent()
@@ -47,6 +56,9 @@ for _,dock in ipairs({"BOTTOM","TOP","LEFT","RIGHT","CENTER"}) do
     sim.fire("PLAYER_ENTERING_WORLD",false,false)
     sim.flush()
     assert(not panel.bar.progressButton:IsVisible())
+    panel.bar.journalButton:Click()
+    assert(NeedForGreedSettingsPanel:IsShown() and not panel:IsShown())
+    NeedForGreedSettingsPanel:Hide()
     for _,f in ipairs(sim.wow.frames) do
         local parent=f:GetParent()
         if parent and (parent==panel.bar or parent:GetParent()==panel.bar) and f:IsVisible() then

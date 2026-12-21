@@ -73,7 +73,7 @@ tick(.6)
 window(8,6)
 local book = NeedForGreedSettingsPanel
 assert(panel.bar.expanded and visible(function(f) return f.text=="15 / 15" end))
-assert(visible(function(f) return f.text=="8–10 of 10" end))
+assert(not panel.foot:IsShown() and not visible(function(f) return f.tip=="Jump to latest" end))
 sim.shift=true
 click("Drop 6")
 assert(sim.linked==db[6].link and not book:IsShown())
@@ -89,11 +89,7 @@ wheel(1)
 tick(.05)
 assert(vp:GetVerticalScroll()>0 and vp:GetVerticalScroll()<height)
 tick(1)
-click("‹")
-tick(1)
-click("›")
-tick(1)
-click("7–9 of 10")
+for _=1,24 do wheel(1) end
 tick(1)
 window(15,13)
 local box=visible(function(f) return f.kind=="EditBox" end)
@@ -138,17 +134,21 @@ for _,dock in ipairs({"LEFT","RIGHT","TOP","BOTTOM","CENTER"}) do
         return setProgress(self,state,expanded)
     end
     assert(bar:IsShown() and not panel:IsShown() and not bar.expanded)
+    local journal=sim.wow.find(function(b) return b:GetParent()==bar and b.tip=="Open journal" end)
+    journal:Click()
+    assert(NeedForGreedSettingsPanel:IsShown() and not panel:IsShown() and not bar.expanded)
+    NeedForGreedSettingsPanel:Hide()
     assert(side and bar.side==dock or not side and not bar.side and bar:GetHeight()==42)
     local toggle=sim.wow.find(function(b) return b:GetParent()==bar and b.kind=="Button" and not b.tip end)
     toggle:Click()
     tick(.08)
-    assert(bar.expanded and panel:IsShown() and (side and panel:GetWidth()<384 or not side and panel:GetHeight()<164))
+    assert(bar.expanded and panel:IsShown() and (side and panel:GetWidth()<384 or not side and panel:GetHeight()<3*height))
     toggle:Click()
     tick(.04)
     assert(panel:IsClosing())
     toggle:Click()
     tick(.5)
-    assert(panel:IsShown() and not panel:IsClosing() and panel:GetWidth()==384 and panel:GetHeight()==164)
+    assert(panel:IsShown() and not panel:IsClosing() and panel:GetWidth()==384 and panel:GetHeight()==3*height)
     if dock=="BOTTOM" then assert(bar.growsUp) end
     window(15,13)
     toggle:Click()
@@ -180,3 +180,26 @@ local r,g,b=value:GetTextColor()
 local dim=panel.theme.colors.dim
 assert(r==dim[1] and g==dim[2] and b==dim[3],"stale tracker color")
 print("PASS interrupted collapse during resize and live palette change")
+
+sim.load(true)
+panel=NeedForGreedPanel
+local bar=panel.bar
+local shortcut=sim.wow.find(function(b) return b:GetParent()==bar and b.tip=="Open journal" end)
+assert(not bar.journalButton and not panel:IsShown())
+for _,dock in ipairs({"LEFT","TOP","RIGHT","BOTTOM"}) do
+    NeedForGreedPrefs.drawerAnchor,NeedForGreedPrefs.drawerDock=dock,dock
+    panel:Resize()
+    assert(shortcut:IsVisible() and shortcut:GetLeft()>=bar:GetLeft() and shortcut:GetRight()<=bar:GetRight())
+    if bar.side then assert(shortcut:GetBottom()>bar.progressButton:GetTop())
+    else assert(shortcut:GetLeft()==bar.progressButton:GetLeft()) end
+    shortcut:Click()
+    assert(NeedForGreedSettingsPanel:IsShown() and not panel:IsShown())
+    NeedForGreedSettingsPanel:Hide()
+end
+print("PASS legacy book follows dock changes while collapsed")
+if SwicUI.hasTheme("fms") then
+    assert(panel:SetTheme("fms"))
+    assert(shortcut:GetLeft()>=bar.progressButton:GetRight(),"instrument book covers the left-aligned count")
+    assert(panel:SetTheme("HUNTER"))
+    assert(shortcut:GetLeft()==bar.progressButton:GetLeft())
+end

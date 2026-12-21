@@ -283,39 +283,39 @@ end
 -- tracker's clock never shares state with the archive or its scroll bar.
 local function trackerControls()
     local u, m = tracker.ui, tracker.theme.metrics
-    local foot, body = tracker.foot, tracker.body
+    local body = tracker.body
     local position, target, limit, total = 0, 0, 0, 0
     local function stop()
         body:SetScript("OnUpdate",nil)
         position, target = 0, 0
     end
-    local function move(button)
-        target = math.max(0,math.min(limit,button.delta and target+button.delta or 0))
-        if target~=position then body:SetScript("OnUpdate",tracker.step) end
+    -- Older SwicUI releases have no book glyph or dedicated action slot.
+    -- Anchor a small pair of pages to the unused end of their count slot.
+    local bar = tracker.bar
+    if not bar.journalButton then
+        local book = u.button(bar,0,0,26,26,tracker.options.journalClick)
+        book.tip = "Open journal"
+        book:SetFrameLevel(bar.progressButton:GetFrameLevel()+1)
+        for _,x in ipairs({4,14}) do
+            u.fill(book,x,6,8,13,c.white)
+            u.fill(book,x+1,9,6,1,c.night)
+            u.fill(book,x+1,12,5,1,c.night)
+            u.fill(book,x,20,8,1,c.white)
+        end
+        local function place()
+            book:ClearAllPoints()
+            if bar.side then book:SetPoint("BOTTOM",bar.progressButton,"TOP",0,2)
+            elseif tracker.theme.housing then book:SetPoint("LEFT",bar.progressButton,"RIGHT",0,0)
+            else book:SetPoint("LEFT",bar.progressButton,"LEFT",0,0) end
+        end
+        bar:HookScript("OnSizeChanged",place)
+        place()
     end
-    local prev = u.button(foot,6,0,36,38,move)
-    local range = u.button(foot,42,0,104,38,move)
-    local next = u.button(foot,146,0,36,38,move)
-    prev.delta, next.delta = -3, 3
-    prev.tip, next.tip, range.tip = "Three newer drops", "Three older drops", "Jump to latest"
-    u.label(prev,0,0,36,38,"title",c.gold,"CENTER","‹")
-    u.label(next,0,0,36,38,"title",c.gold,"CENTER","›")
-    local text = u.label(range,0,0,104,38,"footer",c.dim,"CENTER")
-    local launch = u.button(foot,192,1,m.width-192,37,function() open("Ledger") end)
-    u.fill(launch,0,6,1,25,c.edge)
-    u.label(launch,0,0,m.width-192,37,"tab",c.gold,"CENTER","Open journal  ›")
-
     local function base()
         return math.min(math.floor(position),math.max(0,total-3))
     end
     local function offset()
         tracker.viewport:SetVerticalScroll((position-base())*m.rowHeight)
-        local span = math.ceil(total-limit)
-        local first = math.min(total-span,math.floor(position+.5))+1
-        text:SetText(limit>0 and first.."–"..(first+span-1).." of "..total
-            or total.." recent "..(total==1 and "drop" or "drops"))
-        prev:SetShown(position>0)
-        next:SetShown(position<limit)
     end
     -- The frame and scroll child already animate independently. Only the
     -- header ticks during a temporary opening, using an absolute deadline.
@@ -375,10 +375,9 @@ local function trackerControls()
             rows[#rows+1] = itemRow(db[#db-i+1],i,true)
         end
         local start = self:Layout(1,true)
-        self.foot:Show()
         self:LayoutSearch(start,false)
         undress(self)
-        self:Render({{key="Recent",rows=rows}}, {start=start, flat=true, wholeRows=true,
+        self:Render({{key="Recent",rows=rows}}, {start=start, compact=true, flat=true, wholeRows=true,
             empty="Your first group roll will appear here."})
         dressRows(self)
         local extra = self.viewport:GetHeight()-3*m.rowHeight
@@ -407,7 +406,8 @@ local function trackerControls()
     end
     tracker:SetScript("OnMouseWheel",function(_,delta)
         if (target-position)*delta>0 then target = position end
-        move({delta=-delta*.6})
+        target = math.max(0,math.min(limit,target-delta*.6))
+        if target~=position then body:SetScript("OnUpdate",tracker.step) end
     end)
     tracker:HookScript("OnHide",function()
         stop()
@@ -776,13 +776,14 @@ function G.login(history,home)
     if prefs.classTheme and UI.hasTheme(class) then
         prefs.theme = prefs.theme and prefs.theme:match(":art$") and UI.variants[class].id or class
     end
+    local function journal() open("Ledger") end
     local opts = {id="NeedForGreed", title="Need for Greed", brand="Need for Greed", tabs={"Ledger","Settings"},
         standalone=true, sideDrawers=true, logo=logo, icon=icon, open=open, select=open,
         drawerBackground=UI.media.."Skies\\citadel",
         redraw=function()
             if tracker.bar.expanded then tracker:Refresh() else tracker:Hide() end
         end,
-        progressClick=function() open("Ledger") end, click=inspect, iconClick=showItem,
+        journalClick=journal, progressClick=journal, click=inspect, iconClick=showItem,
         minimapTip="Left-click: toggle tracker. Right-click: settings."}
     tracker = UI.new(opts,prefs)
     panel = G.settings(prefs,tracker,opts,class,{redraw=draw,click=click,select=selectView})

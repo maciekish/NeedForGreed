@@ -75,10 +75,21 @@ LOOT_ROLL_WON="%s won: %s"
 LOOT_ROLL_YOU_WON="You won: %s"
 LOOT_ROLL_WON_NO_SPAM_GREED="%s won with Greed (%d): %s"
 LOOT_ROLL_ALL_PASSED="Everyone passed on: %s"
-function sim.load()
+function sim.load(legacyDrawer)
     wow.reset()
     listeners,timers,SlashCmdList={},{},{}
     wow.loadAddon(root.."/SwicUI","SwicUI")
+    if legacyDrawer then
+        -- Model the released library ignoring the newer drawer option.
+        local create=SwicUI.new
+        function SwicUI.new(opts,prefs)
+            local action=opts.journalClick
+            opts.journalClick=nil
+            local frame=create(opts,prefs)
+            opts.journalClick=action
+            return frame
+        end
+    end
     sim.G=wow.loadAddon("NeedForGreed","NeedForGreed")
     sim.fire("PLAYER_LOGIN")
     sim.fire("PLAYER_ENTERING_WORLD",true,false)

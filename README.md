@@ -18,13 +18,13 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
 * **/nfg** or **/needforgreed** toggles the drawer. You can also use the
   chevron or the minimap die. Drag the header to any screen edge to dock
   it, or away from the edges to float. Scroll smoothly through the last
-  ten drops, three at a time on screen. Click the range to return to the newest.
+  ten drops, three at a time on screen.
 * When a winner is confirmed or everyone passes, a closed drawer opens for
   **60 seconds**. The header bar drains as it counts down. A new result
   restarts that minute. Open the drawer yourself and it stays open, even if
   you just closed a timed drawer.
-* **Open journal** or **/nfg journal** opens the full history. Click any
-  recent drop to inspect it without moving the tracker.
+* Click the **book** in the header or type **/nfg journal** to open the full
+  history, even with the drawer collapsed. Click any recent drop to inspect it.
 * The header shows **your Need wins / decided Need rolls** for this dungeon
   visit, even after the drops scroll out of the last ten. With the latest
   SwicUI it starts at 0/0 and hides outside dungeons. Greed, passes and
