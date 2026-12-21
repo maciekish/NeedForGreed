@@ -23,6 +23,7 @@ NeedForGreed and SwicUI should sit side by side. Restart the game.
   recent drop to inspect it without moving the tracker. The header counts
   your wins over decided Need and Greed attempts in those ten drops. Click
   that counter to open the journal, even with the drawer collapsed.
+  Older SwicUI builds also draw a progress line along the header edge.
 * Use the gear, right-click the minimap die or type **/nfg settings** for
   preferences. Escape clears a focused search without closing either window.
 
@@ -78,6 +79,9 @@ Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
 Run lua5.1 tests/check.lua. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
 CI uses SwicUI v1.9.1 and the offline renderer from Preflight v1.4.0.
+For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`
+to verify the count-only drawer across themes and dock positions. The released
+SwicUI 1.9.1 and 1.9.2 builds ignore this option.
 Set PREFLIGHT_DIR to use a different checkout path. Preview data and
 representative icons never enter the installed addon. The tagged release
 workflow packages only the NeedForGreed folder, plus separate WowUp metadata.

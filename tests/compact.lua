@@ -72,7 +72,7 @@ for _=1,24 do wheel(-1) end
 tick(.6)
 window(8,6)
 local book = NeedForGreedSettingsPanel
-assert(panel.bar.ratio==1 and panel.bar.expanded)
+assert(panel.bar.expanded and visible(function(f) return f.text=="10 / 10" end))
 assert(visible(function(f) return f.text=="8–10 of 10" end))
 sim.shift=true
 click("Drop 6")
@@ -130,6 +130,13 @@ for _,dock in ipairs({"LEFT","RIGHT","TOP","BOTTOM","CENTER"}) do
     panel=NeedForGreedPanel
     local bar=panel.bar
     local side=dock=="LEFT" or dock=="RIGHT"
+    -- Released SwicUI versions ignore hideProgress. Check the request
+    -- here; tests/header.lua verifies the rendered result on newer builds.
+    local setProgress=panel.SetProgress
+    function panel:SetProgress(state,expanded)
+        assert(state.hideProgress and state.total==10 and state.missing==0)
+        return setProgress(self,state,expanded)
+    end
     assert(bar:IsShown() and not panel:IsShown() and not bar.expanded)
     assert(side and bar.side==dock or not side and not bar.side and bar:GetHeight()==42)
     local toggle=sim.wow.find(function(b) return b:GetParent()==bar and b.kind=="Button" and not b.tip end)
@@ -149,6 +156,11 @@ for _,dock in ipairs({"LEFT","RIGHT","TOP","BOTTOM","CENTER"}) do
     sim.flush()
     tick(.5)
     assert(not panel:IsShown() and bar:IsShown() and not bar.expanded)
+    panel.SetProgress=setProgress
+    assert(bar.progressButton:IsVisible())
+    bar.progressButton:Click()
+    assert(NeedForGreedSettingsPanel:IsShown())
+    NeedForGreedSettingsPanel:Hide()
 end
 print("PASS shared Preflight drawer, four edges and floating, toggle, interruption and collapsed updates")
 SlashCmdList.NEEDFORGREED()

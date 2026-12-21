@@ -310,7 +310,7 @@ local function trackerControls()
                 if d.winner==me then wins = wins+1 end
             end
         end
-        self:SetProgress({total=attempts,missing=attempts-wins,
+        self:SetProgress({total=attempts,missing=attempts-wins,hideProgress=true,
             progressTip="Your wins / decided Need and Greed rolls in the latest 10 drops. Click for the full journal."},expanded)
     end
     function tracker:Refresh()
