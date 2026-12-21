@@ -139,4 +139,9 @@ G.translations.esES = {
     ["Mage"] = "Mago",
     ["Warlock"] = "Brujo",
     ["Druid"] = "Druida",
+    ["Undecided"] = "Sin decidir",
+    ["Optional add-ons unavailable"] = "Extras no disponibles",
+    ["Using zone times or hiding unavailable upgrades."] = "Se usan tiempos de zona o se ocultan las mejoras no disponibles.",
+    ["Class cannot equip this item."] = "La clase no puede equiparlo.",
+    ["Not equipped at %s."] = "Sin equipar a las %s.",
 }

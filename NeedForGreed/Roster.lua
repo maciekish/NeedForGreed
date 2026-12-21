@@ -1,0 +1,293 @@
+local _,G=...
+local scan,owner
+local live={}
+-- Static maximum proficiencies, not current skills or preferred armor.
+-- Unknown classes and subclasses must never be treated as restricted.
+local armor={WARRIOR=4,PALADIN=4,HUNTER=3,SHAMAN=3,ROGUE=2,DRUID=2,PRIEST=1,MAGE=1,WARLOCK=1}
+local weapons={
+    WARRIOR={0,1,2,3,4,5,6,7,8,10,13,15,16,18},PALADIN={0,1,4,5,6,7,8},
+    HUNTER={0,1,2,3,6,7,8,10,13,15,16,18},ROGUE={0,2,3,4,7,13,15,16,18},
+    PRIEST={4,10,15,19},SHAMAN={0,1,4,5,10,13,15},MAGE={7,10,15,19},
+    WARLOCK={7,10,15,19},DRUID={4,5,6,10,13,15},
+}
+local knownWeapons={}
+for _,list in pairs(weapons) do for _,id in ipairs(list) do knownWeapons[id]=true end end
+local function plain(v)
+    if not (issecretvalue and issecretvalue(v)) then return v end
+end
+local function incompatible(class,category,sub,loc)
+    if not armor[class] or not loc or loc=="" or not sub then return false end
+    if category==4 then
+        if sub==6 then return class~="PALADIN" and class~="WARRIOR" and class~="SHAMAN" end
+        return sub>=1 and sub<=4 and sub>armor[class]
+    end
+    if category==2 and knownWeapons[sub] then
+        for _,id in ipairs(weapons[class]) do if id==sub then return false end end
+        return true
+    end
+    return false
+end
+
+local function restrictions(d)
+    local lookup=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not lookup then return end
+    local _,_,_,loc,_,category,sub=lookup(d.link)
+    local denied={}
+    d.restricted=nil
+    for _,p in pairs(d.players) do
+        local class=p.class
+        if p.choice=="Need" and armor[class] and denied[class]==nil then
+            denied[class]=incompatible(class,plain(category),plain(sub),plain(loc)) or
+                (plain(loc) and loc~="" and G.classLocked(d.link,class))
+        end
+        p.restricted=p.choice=="Need" and denied[class] or nil
+        if p.restricted then d.restricted=true; p.gain=nil end
+    end
+end
+local function members()
+    if scan then
+        local ok,group=pcall(scan.members)
+        if ok and type(group)=="table" then return group end
+        G.inspectFailed=true
+    end
+    return {}
+end
+
+local roles={WARRIOR={[3]="TANK"},PALADIN={"HEALER","TANK"},PRIEST={"HEALER","HEALER"},
+    SHAMAN={[3]="HEALER"},DRUID={[3]="HEALER"}}
+local function roleOf(member,c)
+    if member.role then return member.role end
+    if not c or not c.tree or c.class=="DRUID" and c.tree==2 then return end
+    return (roles[c.class] and roles[c.class][c.tree]) or "DAMAGER"
+end
+
+-- Roll-time facts are small and immutable once the drop settles. Never
+-- attach an entire equipment set or an unconfirmed voter to saved history.
+local function match(d,name,group)
+    local p=d.players[name]
+    if p and p.guid then
+        for _,m in pairs(group) do if m.guid==p.guid then return m end end
+        return
+    end
+    return group[name]
+end
+
+local function record(d,name,m)
+    local ok,c=pcall(scan.get,m.guid)
+    if not ok then G.inspectFailed=true; return end
+    local p=d.players[name] or m
+    p.class=p.class or m.class
+    p.role=m.role or p.role
+    if type(c)~="table" or type(c.at)~="number" or c.class and p.class and c.class~=p.class then return end
+    p.role=roleOf(m,c)
+    if m.seen~=c.at then
+        m.seen,m.gain=c.at,nil
+        if G.estimate then
+            local ok,n,loading=pcall(G.estimate,d.link,c,m.guid==owner)
+            if ok and type(n)=="number" and n==n and math.abs(n)<100000 then
+                m.gain=n
+            elseif ok and loading and (m.attempt or 0)<3 then
+                m.attempt=(m.attempt or 0)+1
+                C_Timer.After(m.attempt,function()
+                    if live[d] and not d.closedAt then
+                        m.seen=nil
+                        record(d,name,m)
+                        G.changed()
+                    end
+                end)
+            end
+        end
+    end
+    p.spec,p.gain=c.spec,m.gain
+end
+
+local function refresh(d,group)
+    for name,m in pairs(group) do
+        if not d.players[name] then record(d,name,m) end
+    end
+    for name in pairs(d.players) do
+        local m=match(d,name,group)
+        if m then record(d,name,m) end
+    end
+end
+
+-- Only a successful, post-deadline inspection is evidence. If a plausible
+-- slot was unreadable, or we can't identify the variant, leave it unknown.
+local positions={
+    INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CHEST={5},INVTYPE_ROBE={5},
+    INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_WRIST={9},INVTYPE_HAND={10},
+    INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_CLOAK={15},INVTYPE_WEAPON={16,17},
+    INVTYPE_2HWEAPON={16},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},
+    INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18},
+    INVTYPE_THROWN={18},INVTYPE_RELIC={18},
+}
+local function possible(link)
+    local lookup=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not lookup then return end
+    return positions[plain(select(4,lookup(link)))]
+end
+
+local watches={}
+local function stop(d)
+    if d.check and scan then pcall(scan.cancel,d.check) end
+    watches[d],d.check=nil,nil
+end
+local function finished(d)
+    local v=d.visit and NeedForGreedVisits[d.visit]
+    local visit=NeedForGreedPrefs and NeedForGreedPrefs.dungeon
+    return v and (v.completed or v.finalKill or not visit or visit.visit~=d.visit)
+end
+local function trim(group)
+    local present={}
+    for _,m in pairs(group) do present[m.guid]=true end
+    for d in pairs(watches) do
+        if not present[d.check.guid] or GetNumGroupMembers()==0 or finished(d) then d.checkEnded=true; stop(d) end
+    end
+end
+function G.endChecks()
+    for d in pairs(watches) do if finished(d) then stop(d) end end
+end
+
+local function monitor(d,group)
+    local p=d.winner and d.players[d.winner]
+    if d.checkWinner and (d.checkWinner~=d.winner or not p or p.choice~="Need"
+        or p.guid and d.check and p.guid~=d.check.guid) then
+        stop(d)
+        d.checkWinner,d.equipped,d.unequipped=nil,nil,nil
+    end
+    if not p or p.choice~="Need" or p.restricted or d.equipped or d.checkEnded or finished(d) then stop(d); return end
+    if not d.check then
+        local m=match(d,d.winner,group)
+        if not m or not d.closedAt or not possible(d.link) then return end
+        d.checkWinner=d.winner
+        d.check={guid=m.guid,due=d.closedAt+45}
+    end
+    watches[d]=true
+    if not pcall(scan.request,d.check,d.check.guid,d.check.due) then G.inspectFailed=true end
+end
+local function suffix(link)
+    return tonumber(link:match("item:%d+:[^:|]*:[^:|]*:[^:|]*:[^:|]*:[^:|]*:([%-0-9]+)")) or 0
+end
+local function equipped(link,gear)
+    local id=link:match("item:(%d+)")
+    local slotsToCheck=possible(link)
+    if not id or not slotsToCheck then return end
+    local uncertain=false
+    for _,slot in ipairs(slotsToCheck) do
+        local worn=gear[slot]
+        local other=worn and worn:match("item:(%d+)")
+        if not other then uncertain=true
+        elseif other==id then
+            local a,b=suffix(link),suffix(worn)
+            if a==b then return true end
+            if a==0 or b==0 then uncertain=true end
+        end
+    end
+    if not uncertain then return false end
+end
+local function confirm(guid,sent,gear)
+    local changed
+    for d in pairs(watches) do
+        local check=d.check
+        if finished(d) then stop(d)
+        elseif check.guid==guid and sent>=check.due then
+            local worn=equipped(d.link,gear)
+            if worn~=nil then
+                if worn then
+                    d.unequipped,d.equipped=nil,time()
+                    stop(d)
+                elseif not d.unequipped then
+                    d.unequipped=time()
+                end
+                changed=true
+            end
+            if watches[d] then
+                check.due=sent+60
+                pcall(scan.request,check,check.guid,check.due)
+            end
+        end
+    end
+    if changed then G.changed() end
+end
+
+local function watch(d)
+    for old in pairs(live) do if time()-old.at>240 then live[old]=nil end end
+    local group=live[d]
+    if not group and scan and not d.frozen and d.owner==owner and time()-d.at<12 and GetNumGroupMembers()>0 then
+        group=members()
+        live[d]=group
+    end
+    if group then refresh(d,group) end
+    restrictions(d)
+    if d.winner or d.allPassed then
+        live[d]=nil
+        if group then d.frozen=true end
+        -- A later native snapshot may supply (or correct) the winning
+        -- choice. Reuse the original deadline without re-scoring the drop.
+        if scan and (group or d.checkWinner or d.frozen and d.closedAt and time()-d.closedAt<240) then
+            monitor(d,group or members())
+        end
+    end
+end
+
+function G.watchRoll(d)
+    if not pcall(watch,d) then G.inspectFailed=true end
+end
+
+function G.tooltipRoster(d)
+    local group=live[d]
+    if not group or time()-d.at>240 then return d end
+    local players,seen={},{}
+    for name,p in pairs(d.players) do
+        players[name]=p
+        local m=match(d,name,group)
+        if m then seen[m]=true end
+    end
+    for name,m in pairs(group) do
+        if not players[name] and not seen[m] then players[name]=m end
+    end
+    return {players=players}
+end
+
+local function update(guid)
+    local changed
+    for d,group in pairs(live) do
+        if time()-d.at>240 then live[d]=nil
+        else
+            for _,m in pairs(group) do
+                if m.guid==guid then
+                    refresh(d,group)
+                    changed=true
+                    break
+                end
+            end
+        end
+    end
+    if changed then G.changed() end
+end
+
+local function inspected(guid,record)
+    if type(record)~="table" or type(record.gear)~="table" or type(record.checked)~="number" then return end
+    update(guid)
+    confirm(guid,record.checked,record.gear)
+end
+
+function G.startRoster(guid)
+    owner=guid
+    local api=SwicUI.inspect
+    if type(api)~="table" or type(api.get)~="function" or type(api.members)~="function"
+        or type(api.request)~="function" or type(api.cancel)~="function"
+        or not pcall(api.subscribe,inspected) then
+        G.inspectFailed=true
+        return
+    end
+    scan=api
+    for _,d in ipairs(NeedForGreedDB) do
+        if d.owner==owner and d.check then pcall(monitor,d,{}) end
+    end
+    local f=CreateFrame("Frame")
+    f:RegisterEvent("GROUP_ROSTER_UPDATE")
+    f:SetScript("OnEvent",function()
+        if next(watches) then trim(members()) end
+    end)
+end

@@ -139,4 +139,9 @@ G.translations.plPL = {
     ["Mage"] = "Mag",
     ["Warlock"] = "Czarnoksiężnik",
     ["Druid"] = "Druid",
+    ["Undecided"] = "Czeka",
+    ["Optional add-ons unavailable"] = "Brak opcjonalnych dodatków",
+    ["Using zone times or hiding unavailable upgrades."] = "Czas według strefy lub brak porównania sprzętu.",
+    ["Class cannot equip this item."] = "Klasa nie może użyć tego przedmiotu.",
+    ["Not equipped at %s."] = "Nie założono o %s.",
 }

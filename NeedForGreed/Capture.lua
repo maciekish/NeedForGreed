@@ -252,6 +252,7 @@ end
 -- rows, and don't reopen a manually dismissed roll for each new vote.
 local function notify(d,resolved)
     local event
+    G.watchRoll(d)
     if not resolved then
         if d.winner or d.allPassed then
             waiting[d] = nil
@@ -308,7 +309,10 @@ local function participant(d, p)
     if not p then return end
     local name = participantName(p)
     updatePlayer(d, name, choices[known(p.state)], known(p.roll), true, known(p.playerClass))
-    if name and name~=me and known(p.playerGUID) then d.players[name].foreign=true end
+    if name and known(p.playerGUID) then
+        d.players[name].guid=p.playerGUID
+        if name~=me then d.players[name].foreign=true end
+    end
 end
 
 local function snapshot(encounter, drop, boss, place, visit)
@@ -458,13 +462,15 @@ end
 local function syncTiming(v)
     if not v or not ForeverDungeonJournal_NS or v.finalKill then return end
     local ok,id,created,first,last = pcall(readTiming,v)
-    if not ok or not id then return end
+    if not ok then G.timingFailed=true; return end
+    if not id then return end
     if v.logID and (v.logID~=id or v.logCreated~=created) then
         if not dungeon or not dungeon.back or first<dungeon.back.at or v~=NeedForGreedVisits[G.currentVisit] then return end
         v = splitReturn(v)
     end
     if v.firstKill==first and v.finalKill==last then return end
     v.logID,v.logCreated,v.firstKill,v.finalKill = id,created,first,last
+    if last then G.endChecks() end
     G.changed()
 end
 
@@ -556,6 +562,7 @@ local function enterWorld(reload)
             end
         end
     end
+    G.endChecks()
     G.changed(reload and next(waiting) and "pending")
 end
 
@@ -582,6 +589,7 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
         NeedForGreedVisits = NeedForGreedVisits or {}
         owner, realm = UnitGUID("player"), GetNormalizedRealmName()
         identifySelf()
+        G.startRoster(owner)
         db = journal(NeedForGreedDB)
         G.prepareChat()
         -- Restore recent matching keys after /reload, but never let a
@@ -622,7 +630,7 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
         if event=="BOSS_KILL" or known(success)==1 or known(success)==true then onBoss(tonumber(known(a))) end
     elseif event == "LFG_COMPLETION_REWARD" then
         local v = NeedForGreedVisits[G.currentVisit]
-        if v and not v.completed then v.completed=time(); G.changed() end
+        if v and not v.completed then v.completed=time(); G.endChecks(); G.changed() end
     elseif event == "CHAT_MSG_LOOT" then chat(known(a))
     elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1,G.currentVisit)
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then

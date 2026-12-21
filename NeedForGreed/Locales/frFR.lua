@@ -139,4 +139,9 @@ G.translations.frFR = {
     ["Mage"] = "Mage",
     ["Warlock"] = "Démoniste",
     ["Druid"] = "Druide",
+    ["Undecided"] = "En attente",
+    ["Optional add-ons unavailable"] = "Extensions indisponibles",
+    ["Using zone times or hiding unavailable upgrades."] = "Durée de zone ou gains indisponibles masqués.",
+    ["Class cannot equip this item."] = "Classe incompatible.",
+    ["Not equipped at %s."] = "Non équipé à %s.",
 }

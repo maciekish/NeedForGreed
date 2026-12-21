@@ -139,4 +139,9 @@ G.translations.ruRU = {
     ["Mage"] = "Маг",
     ["Warlock"] = "Чернокнижник",
     ["Druid"] = "Друид",
+    ["Undecided"] = "Выбирает",
+    ["Optional add-ons unavailable"] = "Нет доп. модулей",
+    ["Using zone times or hiding unavailable upgrades."] = "Используется время в зоне или скрыты недоступные улучшения.",
+    ["Class cannot equip this item."] = "Класс не может надеть предмет.",
+    ["Not equipped at %s."] = "Не надето в %s.",
 }

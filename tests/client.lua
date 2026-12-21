@@ -20,9 +20,12 @@ RAID_CLASS_COLORS = {
     MAGE={r=.25,g=.78,b=.92}, DRUID={r=1,g=.49,b=.04}, WARRIOR={r=.78,g=.61,b=.43},
     PRIEST={r=1,g=1,b=1}, HUNTER={r=.67,g=.83,b=.45}, ROGUE={r=1,g=.96,b=.41}
 }
-function F:RegisterEvent(name) listeners[name]=self end
+function F:RegisterEvent(name)
+    listeners[name]=listeners[name] or {}
+    listeners[name][self]=true
+end
 function sim.fire(name,...)
-    assert(listeners[name],name):Fire("OnEvent",name,...)
+    for frame in pairs(assert(listeners[name],name)) do frame:Fire("OnEvent",name,...) end
 end
 function sim.flush()
     local batch = timers
@@ -45,6 +48,11 @@ function C_Item.GetItemIconByID(id) return sim.texture end
 function time() return sim.clock end
 function GetTime() return sim.clock end
 date = os.date
+function GetRealmName() return "Forever" end
+function InCombatLockdown() return false end
+function CanInspect() return false end
+function UnitIsConnected() return true end
+function UnitIsPlayer() return true end
 function GetNormalizedRealmName() return "Forever" end
 function UnitGUID() return sim.owner or "Player-01" end
 function UnitName() return "Iris" end
@@ -90,6 +98,7 @@ function sim.load(legacyDrawer)
             return frame
         end
     end
+    if sim.inspect then SwicUI.inspect=sim.inspect end
     sim.G=wow.loadAddon("NeedForGreed","NeedForGreed")
     sim.fire("PLAYER_LOGIN")
     sim.fire("PLAYER_ENTERING_WORLD",true,false)

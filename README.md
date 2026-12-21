@@ -13,6 +13,30 @@ Install SwicUI 1.9.1 or newer, then install Need for Greed. In WowUp use
 extract both release ZIPs into `_forever_/Interface/AddOns`. The folders
 NeedForGreed and SwicUI should sit side by side. Restart the game.
 
+## Inspecting rolls
+
+With an inspection-capable SwicUI, hover a live choice to see the whole
+group, including undecided players. The role icon uses the assigned role or
+an unambiguous talent role. With optional **Forever Leveling BiS**, a signed
+percentage estimates the change in item score, not DPS. It uses the largest
+talent tree, the public weights and the player's observed equipment. No
+off-spec guesses. Ambiguous comparisons, unknown items, effects that cannot
+be priced and missing data may leave a blank. Old drops never acquire a
+percentage from someone's current gear.
+
+**(!)** marks a Need by an incompatible class, or a Need winner whose
+item was not equipped at a successful check. Hover for the reason. It
+does not imply intent. The first check is requested 45 seconds after the win.
+Range, combat, manual inspection and the shared one-minute limit may delay
+it. Incomplete gear reads do not create warnings. Rechecks stop on equip,
+departure or detected completion. Trade materials are not flagged.
+
+SwicUI keeps successful equipment and talent snapshots by character ID for
+up to a week, account-wide. No group data is sent to other players. Cached
+comparisons can be stale. The journal keeps the roll-time estimates, not a
+second copy of everyone's equipment. Missing integrations are reported once
+per session in Settings. Older SwicUI builds still support the basic journal.
+
 ## At a glance
 
 * **/nfg** or **/needforgreed** toggles the drawer. You can also use the

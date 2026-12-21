@@ -139,4 +139,9 @@ G.translations.deDE = {
     ["Mage"] = "Magier",
     ["Warlock"] = "Hexenmeister",
     ["Druid"] = "Druide",
+    ["Undecided"] = "Unentschieden",
+    ["Optional add-ons unavailable"] = "Optionale Add-ons fehlen",
+    ["Using zone times or hiding unavailable upgrades."] = "Zonenzeiten oder keine Ausrüstungsvergleiche.",
+    ["Class cannot equip this item."] = "Klasse kann dies nicht anlegen.",
+    ["Not equipped at %s."] = "Um %s nicht angelegt.",
 }

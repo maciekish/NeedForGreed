@@ -156,8 +156,10 @@ local function itemRow(d,index,compact)
     if personal then reserved = m.valueWidth end
     if pending then reserved = 3*tallySize + 2*tallyGap end
     local room = (compact or pending) and m.width-m.padding-m.rowText-reserved-12 or m.width-180
+    local flagged=(d.unequipped or d.restricted) and d
     local winningChoice = winner and d.players[winner].choice
-    return {key="drop"..index, drop=d, pending=pending, label=label, name=fit(label,room,"name",nil,host),
+    return {key="drop"..index, drop=d, flagged=flagged, pending=pending, label=label,
+        name=fit(label,room-(flagged and 24 or 0),"name",nil,host),
         detail=fit(line,room,"detail",nil,host), value=value,
         color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
         badgeTexture=winningChoice~="Pass" and rollIcons[winningChoice],
@@ -203,7 +205,7 @@ local function rolls(d)
         local value = outcome=="Lost" and "" or L(outcome)
         local class = classColor(d,name)
         local title = name==me and L("You") or short(name)
-        rows[#rows+1] = {key="roll"..i, participant=name, score=p.roll, label=name==me and L("You") or name, name=fit(title,200,"name"),
+        rows[#rows+1] = {key="roll"..i, participant=name, flagged=(p.restricted or won and d.unequipped) and d, score=p.roll, label=name==me and L("You") or name, name=fit(title,200,"name"),
             personal=won and name==me, winnerName=class and {class.r,class.g,class.b}, winnerValue=won,
             detail=choice(p), value=value, muted=pass, texture=rollIcons[p.choice], icon=won and "C" or "",
             color=won and color or c.dim, tip=choice(p).."  ·  "..result.."\n"..info(d).."\n"..L("Click for player history.")}
@@ -274,27 +276,59 @@ end
 
 -- SwicUI draws the item heading first. Add native columns only on hover,
 -- reading the current drop rather than the one that first used this row.
+local roles={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
+local function roller(name,p,won)
+    local who=name==me and L("You") or short(name)
+    local role=roles[p.role]
+    if role then who="|A:UI-LFG-RoleIcon-"..role.."-Micro:15:15|a "..who end
+    if won then who=who.."  |cffffd140"..L("Won").."|r" end
+    if p.restricted then who=who.."  |cffff5448(!)|r" end
+    if type(p.gain)=="number" and not p.restricted then
+        local percent=math.floor(math.abs(p.gain)+.5)
+        if percent>0 then
+            who=who..(p.gain>0 and "  |cff63e69e+" or "  |cffff837c-")..percent.."%|r"
+        else who=who.."  |cffb4bdc80%|r" end
+    end
+    return who
+end
+
 local function rollTooltip(row)
     row.normalEnter(row)
-    local data = row.data
-    local d = data and data.drop
+    local data=row.data
+    local d=data and data.drop
     if not d or GameTooltip:GetOwner()~=row then return end
-    local names = G.order(d,true)
+    local roster=G.tooltipRoster(d)
+    local names=G.order(roster,true)
     GameTooltip:AddLine(" ")
     if d.allPassed then GameTooltip:AddLine(L("All passed"),1,.82,0)
     elseif #names==0 then GameTooltip:AddLine(L("No rolls reported yet."),.75,.75,.75) end
-    for _,name in ipairs(names) do
-        local p = d.players[name]
-        local class = classColor(d,name)
-        local who = name==me and L("You") or short(name)
-        local won, pass = name==d.winner, p.choice=="Pass"
-        if won then who = who.."  |cffffd140"..L("Won").."|r" end
-        local result = pass and L("Pass") or L(p.choice or "Unknown").."    "..(p.roll or "—")
-        local shade = pass and .65 or 1
-        GameTooltip:AddDoubleLine(who,result,class and class.r or 1,class and class.g or 1,
-            class and class.b or 1,shade,won and .82 or shade,won and .25 or shade)
+    local columns=#names>20 and {}
+    for i,name in ipairs(names) do
+        local p=roster.players[name]
+        local class=RAID_CLASS_COLORS[p.class] or classColor(d,name)
+        local won,pass=name==d.winner,p.choice=="Pass"
+        local who=roller(name,p,won)
+        if won and d.unequipped and not p.restricted then who=who.."  |cffff5448(!)|r" end
+        local result=L(p.choice or (roster~=d and "Undecided" or "Unknown"))
+        if p.roll and not pass then result=result.."    "..p.roll end
+        local shade=pass and .65 or not p.choice and .72 or 1
+        local r,g,b=class and class.r or 1,class and class.g or 1,class and class.b or 1
+        if columns then
+            columns[i]=("|cff%02x%02x%02x%s|r  |cff%s%s|r"):format(r*255,g*255,b*255,who,
+                shade==1 and "ffffff" or "aaaaaa",result)
+        else
+            GameTooltip:AddDoubleLine(who,result,r,g,b,shade,won and .82 or shade,won and .25 or shade)
+        end
+    end
+    if columns then
+        local half=math.ceil(#columns/2)
+        for i=1,half do GameTooltip:AddDoubleLine(columns[i],columns[i+half] or " ") end
     end
     GameTooltip:AddLine(" ")
+    if d.restricted then GameTooltip:AddLine("(!) "..L("Class cannot equip this item."),1,.36,.3) end
+    if d.unequipped then
+        GameTooltip:AddLine("(!) "..L("Not equipped at %s.",date("%H:%M:%S",d.unequipped)),1,.36,.3)
+    end
     GameTooltip:AddLine(data.hint,.72,.76,.82)
     GameTooltip:Show()
 end
@@ -373,6 +407,49 @@ local function showChoices(r,counts,padding)
     end
 end
 
+-- One brief pulse per new finding, never per refresh or scroll.
+local shown=setmetatable({},{__mode="k"})
+local function pulse(f,elapsed)
+    f.age=f.age+elapsed
+    local t=math.min(1,f.age/.55)
+    local wave=math.sin(math.pi*t)
+    f:SetAlpha(1-.24*wave)
+    f:SetScale(1+.22*wave)
+    if t==1 then f:SetScript("OnUpdate",nil) end
+end
+local function warning(r,d)
+    local f=r.warning
+    if not d then
+        if f then f:Hide(); f:SetScript("OnUpdate",nil); f.drop=nil end
+        return
+    end
+    if not f then
+        f=CreateFrame("Frame",nil,r)
+        r.warning=f
+        f:SetSize(22,19)
+        local mark=f:CreateFontString(nil,"OVERLAY")
+        mark:SetAllPoints()
+        mark:SetFont(bold,14,"OUTLINE")
+        mark:SetTextColor(1,.18,.14)
+        mark:SetText("(!)")
+    end
+    f:SetPoint("CENTER",r.name,"LEFT",r.name:GetUnboundedStringWidth()+14,0)
+    if f.drop~=d then
+        f:SetScript("OnUpdate",nil)
+        f:SetScale(1)
+        f:SetAlpha(1)
+        f.drop=d
+    end
+    f:Show()
+    if not shown[d] then
+        shown[d]=true
+        if time()-(d.unequipped or d.at)<240 then
+            f.age=0
+            f:SetScript("OnUpdate",pulse)
+        end
+    end
+end
+
 local function dressRows(panel,hovered,drop)
     -- Preserve WoW's colors. Bright links, gold and class names need a
     -- thin dark edge on light backgrounds, not a different shade.
@@ -394,6 +471,7 @@ local function dressRows(panel,hovered,drop)
             -- Roll buttons are transparent, not square item portraits.
             -- SwicUI restores the border on the next paint of a pooled row.
             if data.participant and r.pictureBorder then r.pictureBorder:Hide() end
+            warning(r,data.flagged)
             showChoices(r,data.pending,panel.theme.metrics.padding)
             if data.score and data.score>0 then
                 if not r.meter then r.meter = panel.ui.fill(r,46,39,1,2,c.mint) end
@@ -662,6 +740,7 @@ end
 
 selectView = function(key)
     reset()
+    panel:CheckDependencies(key)
     visit = nil
     stack, view, page, selected, person, editing = {}, key, 1, nil, nil, false
     today, mine, reverse = false, false, false

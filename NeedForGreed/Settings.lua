@@ -35,6 +35,23 @@ local function themeGroups(db, active, class)
     return groups
 end
 
+-- Aggregate fallback information once per UI session, never from a roll
+-- or a loot tooltip. An empty log or an unsupported item isn't a failure.
+function G.dependencyNotice()
+    local missing={}
+    if G.inspectFailed then missing[#missing+1]="SwicUI: Inspect" end
+    local journal=ForeverDungeonJournal_NS
+    local log=type(journal)=="table" and journal.RunLog
+    if G.timingFailed or type(log)~="table" or type(log.Current)~="function" then
+        missing[#missing+1]="DungeonJournal"
+    end
+    local api=ForeverLevelingBiS_API
+    if G.weightsFailed or type(api)~="table" or type(api.version)~="number" or api.version<8 or type(api.GetWeights)~="function" then
+        missing[#missing+1]="Forever Leveling BiS"
+    end
+    if #missing>0 then return table.concat(missing,"  ·  ") end
+end
+
 -- Journal and settings share one independently placed, screen-clamped window.
 function G.settings(db, host, opts, class, book)
     local showMinimap = host.ui.minimap(db, opts.open)
@@ -71,6 +88,19 @@ function G.settings(db, host, opts, class, book)
         click=click, iconClick=opts.iconClick,
         scaleChanged=function(n) db.scalePercent=n; host:Resize() end,
     }, pos)
+    local warned,notice
+    function f:CheckDependencies(key)
+        notice=nil
+        if warned or key~="General" and key~="Theme" then return end
+        local ok,names=pcall(G.dependencyNotice)
+        if not ok then names="DungeonJournal  ·  Forever Leveling BiS" end
+        if names then
+            warned=true
+            local brief=names:gsub("SwicUI: Inspect","SwicUI"):gsub("Forever Leveling BiS","BiS")
+            notice={key="dependencies",label=L("Optional add-ons unavailable"),detail=brief,
+                value="",icon="I",tip=names.."\n"..L("Using zone times or hiding unavailable upgrades.")}
+        end
+    end
     function f:ShowSection(key, subtitle)
         local settings = key=="General" or key=="Theme"
         local start, query = self:LayoutSearch(self:Layout(2,false,subtitle),settings)
@@ -90,6 +120,11 @@ function G.settings(db, host, opts, class, book)
         for _,lang in ipairs(G.languages) do language(lang[1],lang[2]) end
         local themes = {key="Theme", name="Theme", children=themeGroups(db, host.theme.id, class)}
         local groups = query~="" and {general, languages, themes} or key=="Theme" and themes.children or {general,languages}
+        if notice then
+            if key=="Theme" and query=="" then
+                table.insert(groups,1,{key="Status",name="General",rows={notice}})
+            else table.insert(general.rows,1,notice) end
+        end
         self:Render(groups, {start=start, empty=L("No matching settings")})
     end
     return f
