@@ -33,7 +33,11 @@ function sim.flush()
     for _,fn in ipairs(batch) do fn() end
 end
 C_Timer = {}
-function C_Timer.After(t,fn) timers[#timers+1]=fn end
+function C_Timer.After(t,fn)
+    -- The fast event replay advances short callbacks only. Long periodic
+    -- resync is driven by an explicit clock in the transport tests.
+    if t<3000 then timers[#timers+1]=fn end
+end
 C_Item = {}
 local colors = {[0]="9d9d9d","ffffff","1eff00","0070dd","a335ee","ff8000","e6cc80","00ccff","00ccff"}
 function C_Item.GetItemQualityColor(q)
@@ -98,6 +102,7 @@ function sim.load(legacyDrawer)
             return frame
         end
     end
+    if sim.share then SwicUI.share=sim.share end
     if sim.inspect then SwicUI.inspect=sim.inspect end
     sim.G=wow.loadAddon("NeedForGreed","NeedForGreed")
     sim.fire("PLAYER_LOGIN")

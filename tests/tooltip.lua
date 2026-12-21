@@ -106,3 +106,50 @@ visitItem.iconButton:Fire("OnLeave")
 sim.wow.find(function(f) return f:IsVisible() and f.text=="‹  Back to Dungeons" end):GetParent():Click()
 assert(row(book,"visit1"):IsVisible())
 print("PASS dungeon drill-down, class, badge, full hover, item hover and back")
+
+-- Only the displayed winner can own the result icon. Every offending
+-- participant stays identifiable by name, even before a winner is known.
+book:Hide()
+local mark="|TInterface\\AddOns\\NeedForGreed\\Warning:"
+local suspect={choice="Need",class="PRIEST",restricted=true,role="HEALER"}
+local flagged={place=sim.zone,at=sim.clock,link="|Hitem:103|h[Plate]|h",restricted=true,
+    players={[other]=suspect,["Pip-Forever"]={choice="Need",class="WARRIOR"}}}
+add(flagged)
+local function inspectWinner(expected)
+    sim.G.changed()
+    sim.flush()
+    local item=hover(drawer,"drop1")
+    assert(not not (item.warning and item.warning:IsShown())==expected,"wrong result warning")
+    local found=false
+    for _,line in ipairs(lines) do
+        local text=line[1]
+        if text:find(other,1,true) then
+            found=true
+            assert(text:find(mark,1,true) and text:find("|t "..other,1,true),text)
+        else
+            assert(not text:find(mark,1,true),text)
+        end
+        assert(not text:find("(!)",1,true),text)
+    end
+    assert(found)
+    return item
+end
+inspectWinner(false)
+flagged.winner="Pip-Forever"
+inspectWinner(false)
+flagged.winner=other
+local item=inspectWinner(true)
+local function checkIcon(icon,label,left)
+    local _,size=label:GetFont()
+    assert(icon:GetWidth()==size and icon:GetHeight()==size)
+    assert(math.abs(icon:GetRight()+3-left)<.01)
+    assert(math.abs(select(2,icon:GetCenter())-select(2,label:GetCenter()))<.01)
+end
+checkIcon(item.warning,item.value,item.value:GetRight()-item.value:GetUnboundedStringWidth())
+item:Click()
+local person=row(book,"roll1")
+assert(person.data.participant==other and person.warning:IsShown())
+checkIcon(person.warning,person.name,person.name:GetLeft())
+assert(person.warning:GetLeft()>person.picture:GetRight())
+assert(not row(book,"drop0").data.flagged,"item heading has no winner name")
+print("PASS winner-only result icon, individual Need markers and player-name positioning")

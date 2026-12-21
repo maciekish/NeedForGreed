@@ -1,0 +1,87 @@
+local sim=dofile("tests/client.lua")
+local callback,wire=nil,{}
+sim.share={subscribe=function(_,_,cb) callback=cb;return true end,
+    send=function(_,_,to,data) wire[data]=to;return true end}
+function IsInGuild() return true end
+local function flush()
+    for i=1,8 do sim.flush() end
+end
+local function change(who,key,value)
+    sim.G.setFlag({name=who,key=key,value=value})
+    flush()
+end
+local now,who=sim.clock,"Sol-Forever"
+sim.load()
+local function peer(code,at,from)
+    callback(who..":"..code..":"..at,"GUILD",from or "Pal-Forever")
+end
+peer("ninja",now-20)
+peer("needy",now-18)
+assert(sim.G.playerFlags(who))
+change(who,"ninja",false)
+assert(wire[who..":unninja:"..now]=="GUILD")
+peer("ninja",now-1)
+local red,amber=sim.G.playerFlags(who)
+assert(not red and amber)
+sim.clock=now+10
+peer("ninja",now+1)
+assert(sim.G.playerFlags(who))
+peer("unninja",now+2,"Sol-Forever")
+assert(sim.G.playerFlags(who),"self-clear accepted")
+peer("unninja",now+2)
+peer("ninja",now+2)
+assert(not sim.G.playerFlags(who),"clear must win ties")
+peer("unneedy",now+3)
+local visible=sim.G.visiblePeer(who)
+assert(visible.wasninja==now+2 and visible.wasneedy==now+3 and not visible.ninja and not visible.needy)
+callback("Unknown-Forever:unninja:"..now,"GUILD","Pal-Forever")
+assert(not sim.G.visiblePeer("Unknown-Forever"))
+peer("unninja",now+5)
+assert(sim.G.visiblePeer(who).wasninja==now+2,"duplicate clear extended grace period")
+sim.load()
+peer("ninja",now+1)
+assert(not sim.G.playerFlags(who))
+change(who,"ninja",true)
+peer("unninja",now+4)
+assert(sim.G.playerFlags(who))
+change(who,"ninja",false)
+assert(not sim.G.playerFlags(who) and wire[who..":unninja:"..(now+11)])
+local me="Iris-Forever"
+change(me,"ninja",false)
+assert(not NeedForGreedMarks[me])
+local character="Fox"
+function UnitName() return character end
+function UnitGUID() return character end
+sim.load()
+change(me,"needy",false)
+assert(not NeedForGreedMarks[me] and not sim.G.canManage(me))
+character="Major Flockup"
+sim.load()
+me=character.."-Forever"
+assert(sim.G.canManage(me))
+change(me,"ninja",true)
+change(me,"ninja",false)
+assert(wire[me..":unninja:"..(now+11)])
+character="Zgonislaw Pudlowski"
+sim.load()
+assert(sim.G.canManage(character.."-Forever") and not sim.G.canManage("Fox-Forever"))
+assert(sim.G.canManage("Iris-Elsewhere"))
+print("PASS shared clears, stale replays, ties, independent reasons, same-second actions, own alt guard and two test names")
+
+local messages,played={},0
+DEFAULT_CHAT_FRAME={AddMessage=function(_,msg,r,g,b) assert(r==1 and g<.4);messages[#messages+1]=msg end}
+SOUNDKIT={RAID_WARNING=4}
+function PlaySound(id) assert(id==4);played=played+1;return true,42 end
+local member
+function GetNumGroupMembers() return member and 2 or 0 end
+function UnitName(u) if u=="player" then return character end return "Sol","Forever" end
+function UnitGUID(u) if u=="player" then return character end return member end
+local function roster(v) member=v;sim.fire("GROUP_ROSTER_UPDATE") end
+sim.clock=now+11+7*86400-1
+roster("id")
+assert(#messages==1 and messages[1]:find("Previously flagged: ninja loot") and played==1)
+roster(nil)
+sim.clock=sim.clock+1
+roster("id")
+assert(#messages==1 and played==1 and not sim.G.visiblePeer(who))
+print("PASS seven-day private prior warning, sound, expiry and clear without evidence")

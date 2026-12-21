@@ -1,13 +1,23 @@
 local _, G = ...
 local UI, L = SwicUI, G.L
 local icon = "Interface\\AddOns\\NeedForGreed\\Dice"
+local warningIcon = "Interface\\AddOns\\NeedForGreed\\Warning"
+local frequentIcon = "Interface\\AddOns\\NeedForGreed\\Frequent"
+local function warningTag(icon)
+    return "|T"..icon..":0|t "
+end
+local function indicator(d,name)
+    local red,amber,stats,streak=G.needFlags(d,name)
+    return red and warningIcon or amber and frequentIcon,stats,streak
+end
+local warningGap = 3
 local size = 30
 local db, realm, tracker, panel, c, measure
 local me, favorites, bookArt
 local visit
 local view, page, person, selected, editing = "Ledger", 1
 local stack, results, today, mine, reverse = {}
-local bar, search, prompt, clear, help, back, manage, picker, filter, hint
+local bar, search, prompt, clear, help, back, manage, picker, filter, hint, shared
 local sidebar, footer, count, nextPage, prevPage
 local draw, open, selectView, refreshing
 local wheel
@@ -117,7 +127,8 @@ local function itemRow(d,index,compact)
     end
     local line = date("%Y-%m-%d",d.at).."  ·  "..d.place
     if visit and not compact and not person then
-        line = date("%H:%M:%S",d.at).."  ·  "..(d.boss or d.place)
+        local source=visit.player and choice(d.players[visit.player]) or d.boss or d.place
+        line = date("%H:%M:%S",d.at).."  ·  "..source
     elseif compact then
         line = date("%H:%M",d.at).."  ·  "..d.place
     elseif winner and not person then
@@ -156,17 +167,24 @@ local function itemRow(d,index,compact)
     if personal then reserved = m.valueWidth end
     if pending then reserved = 3*tallySize + 2*tallyGap end
     local room = (compact or pending) and m.width-m.padding-m.rowText-reserved-12 or m.width-180
-    local flagged=(d.unequipped or d.restricted) and d
-    local winningChoice = winner and d.players[winner].choice
+    local player = winner and d.players[winner]
+    -- A different player's incompatible Need belongs only to that player.
+    local flagged = player and color~=c.dim and indicator(d,winner)
+    if flagged then
+        local height = PixelUtil.GetNearestPixelSize(personal and 14 or host.theme.sizes.value,host:GetEffectiveScale(),1)
+        room = math.min(room,m.width-m.padding-m.rowText-reserved-12-height-warningGap)
+    end
+    local winningChoice = player and player.choice
     return {key="drop"..index, drop=d, flagged=flagged, pending=pending, label=label,
-        name=fit(label,room-(flagged and 24 or 0),"name",nil,host),
+        name=fit(label,room,"name",nil,host),
         detail=fit(line,room,"detail",nil,host), value=value,
         color=color, personal=personal, winnerValue=winner and color~=c.dim, iconTip=label,
         badgeTexture=winningChoice~="Pass" and rollIcons[winningChoice],
         textHeightIcon=true, texture=C_Item.GetItemIconByID(tonumber(id)) or icon, icon="I",
         tip="#"..id.."  ·  "..details(d)..
             (pending and "\n"..L("Counts show other players only. Your roll is excluded.") or ""),
-        hint=not compact and selected and L("Shift-click to link item") or L("Click for all rolls  ·  Shift-click to link")}
+        hint=GetNumGroupMembers()>1 and L("Shift-click: party report  ·  Shift-click icon: link")
+            or not compact and selected and L("Shift-click to link item") or L("Click for all rolls  ·  Shift-click to link")}
 end
 
 local function visitRow(v,index)
@@ -205,7 +223,7 @@ local function rolls(d)
         local value = outcome=="Lost" and "" or L(outcome)
         local class = classColor(d,name)
         local title = name==me and L("You") or short(name)
-        rows[#rows+1] = {key="roll"..i, participant=name, flagged=(p.restricted or won and d.unequipped) and d, score=p.roll, label=name==me and L("You") or name, name=fit(title,200,"name"),
+        rows[#rows+1] = {key="roll"..i, participant=name, flagged=indicator(d,name), rollDrop=d, score=p.roll, label=name==me and L("You") or name, name=fit(title,200,"name"),
             personal=won and name==me, winnerName=class and {class.r,class.g,class.b}, winnerValue=won,
             detail=choice(p), value=value, muted=pass, texture=rollIcons[p.choice], icon=won and "C" or "",
             color=won and color or c.dim, tip=choice(p).."  ·  "..result.."\n"..info(d).."\n"..L("Click for player history.")}
@@ -221,9 +239,37 @@ local function stats(s)
     local tip = table.concat({breakdown("Need",s.Need),breakdown("Greed",s.Greed),
         breakdown("Combined",s.both),L("Passes").."    "..s.passes,L("Only decided Need and Greed count."),
         L("Click for this player's ledger.")},"\n")
-    return {key=s.name, player=s.name, label=s.name, name=fit(short(s.name),200,"name"),
-        detail=L("Need").."  "..G.rate(s.Need).."    "..L("Greed").."  "..G.rate(s.Greed),
-        value=L("Both").."  "..G.rate(s.both), icon="I", color=s.both.wins>0 and c.mint or c.dim, tip=tip}
+    local include=NeedForGreedPrefs.enabled.showShared
+    local peer=include and G.visiblePeer(s.name)
+    local red,amber,reported,frequent,wasRed,wasAmber=G.playerFlags(s.name,s.guid)
+    -- Hiding peer evidence is a display filter, not a rollback of clears.
+    if not include and (reported or frequent) then
+        local localRed,localAmber=G.reputation(s.name,s.guid)
+        if reported then red,reported=localRed,nil end
+        if frequent then amber,frequent=localAmber,nil end
+    end
+    local details
+    if peer then
+        details=L("Peer report")
+        if peer.ninja then details=details.."\n"..L("Prior ninja-loot flag").." · "..date("!%Y-%m-%d",peer.ninja) end
+        if peer.needy then details=details.."\n"..L("Frequent Need rolls").." · "..date("!%Y-%m-%d",peer.needy) end
+    end
+    local past=wasRed and L("Previously flagged: ninja loot") or wasAmber and L("Previously flagged: frequent Need")
+    if past and details then details=details.."\n"..past.." · "..date("!%Y-%m-%d",wasRed or wasAmber) end
+    if s.reported then tip=L("No local rolls recorded.") end
+    red=red and NeedForGreedPrefs.enabled.needWarnings
+    amber=amber and NeedForGreedPrefs.enabled.frequentNeeds
+    if red then tip=tip.."\n"..(reported and L("Peer report")..": " or "")..L("Prior ninja-loot flag") end
+    if amber then tip=tip.."\n"..(frequent and L("Peer report")..": " or "")..L("Frequent Need rolls") end
+    if past then tip=tip.."\n"..past end
+    if G.canManage(s.name) then tip=tip.."\n"..L("Right-click to manage flags.") end
+    local mark=red and amber and "Interface\\AddOns\\NeedForGreed\\Both"
+        or red and warningIcon or amber and frequentIcon
+    return {key=s.name, player=s.name, label=s.name, texture=mark, name=fit(short(s.name),200,"name"),
+        shared=peer, iconTip=details or mark and tip,
+        detail=not red and not amber and past or s.reported and (L("Peer report").."  ·  "..date("!%Y-%m-%d",s.reported))
+            or L("Need").."  "..G.rate(s.Need).."    "..L("Greed").."  "..G.rate(s.Greed),
+        value=s.reported and "" or L("Both").."  "..G.rate(s.both), icon="I", color=s.both.wins>0 and c.mint or c.dim, tip=tip}
 end
 
 local function lifetimeGroups()
@@ -277,17 +323,16 @@ end
 -- SwicUI draws the item heading first. Add native columns only on hover,
 -- reading the current drop rather than the one that first used this row.
 local roles={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
-local function roller(name,p,won)
+local function roller(name,p,won,mark)
     local who=name==me and L("You") or short(name)
+    if mark then who=warningTag(mark)..who end
     local role=roles[p.role]
     if role then who="|A:UI-LFG-RoleIcon-"..role.."-Micro:15:15|a "..who end
     if won then who=who.."  |cffffd140"..L("Won").."|r" end
-    if p.restricted then who=who.."  |cffff5448(!)|r" end
-    if type(p.gain)=="number" and not p.restricted then
-        local percent=math.floor(math.abs(p.gain)+.5)
-        if percent>0 then
-            who=who..(p.gain>0 and "  |cff63e69e+" or "  |cffff837c-")..percent.."%|r"
-        else who=who.."  |cffb4bdc80%|r" end
+    local percent=G.percent(p)
+    if percent then
+        local tint=percent=="0%" and "b4bdc8" or p.gain>0 and "63e69e" or "ff837c"
+        who=who.."  |cff"..tint..percent.."|r"
     end
     return who
 end
@@ -303,12 +348,22 @@ local function rollTooltip(row)
     if d.allPassed then GameTooltip:AddLine(L("All passed"),1,.82,0)
     elseif #names==0 then GameTooltip:AddLine(L("No rolls reported yet."),.75,.75,.75) end
     local columns=#names>20 and {}
+    local frequent,restricted,unequipped
     for i,name in ipairs(names) do
         local p=roster.players[name]
         local class=RAID_CLASS_COLORS[p.class] or classColor(d,name)
         local won,pass=name==d.winner,p.choice=="Pass"
-        local who=roller(name,p,won)
-        if won and d.unequipped and not p.restricted then who=who.."  |cffff5448(!)|r" end
+        local mark,stats,streak=indicator(d,name)
+        local who=roller(name,p,won,mark)
+        if mark==warningIcon then
+            if p.restricted then restricted=true
+            elseif won and d.unequipped then unequipped=true end
+        end
+        if stats then
+            frequent=frequent or {}
+            frequent[#frequent+1]={name==me and L("You") or short(name),
+                L("%d/%d (%d%%)  ·  %d in a row",stats.count,stats.total,math.floor(100*stats.count/stats.total+.5),streak)}
+        end
         local result=L(p.choice or (roster~=d and "Undecided" or "Unknown"))
         if p.roll and not pass then result=result.."    "..p.roll end
         local shade=pass and .65 or not p.choice and .72 or 1
@@ -325,9 +380,15 @@ local function rollTooltip(row)
         for i=1,half do GameTooltip:AddDoubleLine(columns[i],columns[i+half] or " ") end
     end
     GameTooltip:AddLine(" ")
-    if d.restricted then GameTooltip:AddLine("(!) "..L("Class cannot equip this item."),1,.36,.3) end
-    if d.unequipped then
-        GameTooltip:AddLine("(!) "..L("Not equipped at %s.",date("%H:%M:%S",d.unequipped)),1,.36,.3)
+    if restricted then GameTooltip:AddLine(warningTag(warningIcon)..L("Class cannot equip this item."),1,.36,.3) end
+    if unequipped then
+        GameTooltip:AddLine(warningTag(warningIcon)..L("Not equipped at %s.",date("%H:%M:%S",d.unequipped)),1,.36,.3)
+    end
+    if frequent then
+        GameTooltip:AddLine(warningTag(frequentIcon)..L("Frequent Need rolls"),1,.75,.1)
+        for _,line in ipairs(frequent) do
+            GameTooltip:AddDoubleLine(line[1],line[2],1,.85,.5,1,.85,.5)
+        end
     end
     GameTooltip:AddLine(data.hint,.72,.76,.82)
     GameTooltip:Show()
@@ -408,46 +469,66 @@ local function showChoices(r,counts,padding)
 end
 
 -- One brief pulse per new finding, never per refresh or scroll.
-local shown=setmetatable({},{__mode="k"})
+local shown={[warningIcon]=setmetatable({},{__mode="k"}),[frequentIcon]=setmetatable({},{__mode="k"})}
 local function pulse(f,elapsed)
     f.age=f.age+elapsed
     local t=math.min(1,f.age/.55)
     local wave=math.sin(math.pi*t)
     f:SetAlpha(1-.24*wave)
-    f:SetScale(1+.22*wave)
+    local size=f:GetWidth()*(1+.22*wave)
+    f.mark:SetSize(size,size)
     if t==1 then f:SetScript("OnUpdate",nil) end
 end
-local function warning(r,d)
+local function warning(r,data)
     local f=r.warning
-    if not d then
+    local mark=data.flagged
+    if not mark then
         if f then f:Hide(); f:SetScript("OnUpdate",nil); f.drop=nil end
         return
     end
     if not f then
         f=CreateFrame("Frame",nil,r)
         r.warning=f
-        f:SetSize(22,19)
-        local mark=f:CreateFontString(nil,"OVERLAY")
-        mark:SetAllPoints()
-        mark:SetFont(bold,14,"OUTLINE")
-        mark:SetTextColor(1,.18,.14)
-        mark:SetText("(!)")
+        f.mark=f:CreateTexture(nil,"OVERLAY")
+        f.mark:SetPoint("CENTER",f,"CENTER",0,0)
     end
-    f:SetPoint("CENTER",r.name,"LEFT",r.name:GetUnboundedStringWidth()+14,0)
+    local d=data.drop or data.rollDrop
+    f.mark:SetTexture(mark)
+    local label=data.participant and r.name or r.value
+    local _,height=label:GetFont()
+    f:SetSize(height,height)
+    f.mark:SetSize(height,height)
+    local inset=height+warningGap
+    -- The result is right-aligned; player names are left-aligned.
+    -- SwicUI restores the label's original anchors on every paint.
+    if label==r.name then
+        local point,parent,anchor,x,y=label:GetPoint()
+        label:SetPoint(point,parent,anchor,x+inset,y)
+        label:SetWidth(label:GetWidth()-inset)
+        f:SetPoint("RIGHT",label,"LEFT",-warningGap,0)
+    else
+        f:SetPoint("RIGHT",label,"RIGHT",-label:GetUnboundedStringWidth()-warningGap,0)
+    end
     if f.drop~=d then
         f:SetScript("OnUpdate",nil)
-        f:SetScale(1)
         f:SetAlpha(1)
         f.drop=d
     end
     f:Show()
-    if not shown[d] then
-        shown[d]=true
+    if not shown[mark][d] then
+        shown[mark][d]=true
         if time()-(d.unequipped or d.at)<240 then
             f.age=0
             f:SetScript("OnUpdate",pulse)
         end
     end
+end
+
+local function rowClick(self,button)
+    if button~="RightButton" then return self.normalClick(self,button) end
+    local data=self.data
+    local name=data.participant or data.player or data.candidate or data.drop and data.winnerValue and data.drop.winner
+    if name then G.flagMenu(self,name,self.menuHost.ui.contextMenu) end
 end
 
 local function dressRows(panel,hovered,drop)
@@ -458,6 +539,11 @@ local function dressRows(panel,hovered,drop)
     for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
+            if not r.normalClick then
+                r.normalClick,r.menuHost=r:GetScript("OnClick"),panel
+                r:RegisterForClicks("LeftButtonUp","RightButtonUp")
+                r:SetScript("OnClick",rowClick)
+            end
             -- Compatibility for published SwicUI builds without textHeightIcon.
             if data.textHeightIcon and r.picture and not UI.textHeightIcon then
                 local x = panel.theme.metrics.rowIcon-2
@@ -470,8 +556,35 @@ local function dressRows(panel,hovered,drop)
             end
             -- Roll buttons are transparent, not square item portraits.
             -- SwicUI restores the border on the next paint of a pooled row.
-            if data.participant and r.pictureBorder then r.pictureBorder:Hide() end
-            warning(r,data.flagged)
+            if (data.participant or data.player) and r.pictureBorder then r.pictureBorder:Hide() end
+            if r.picture and (data.player or r.playerArt) then
+                local m=panel.theme.metrics
+                local crop=data.player and 0 or m.imageCrop
+                r.picture:SetTexCoord(crop,1-crop,crop,1-crop)
+                r.playerArt=data.player
+                if data.player then
+                    r.picture:SetSize(18,18)
+                    r.picture:SetPoint("TOPLEFT",m.rowIcon+(m.rowIconSize-18)/2,-(m.rowHeight-18)/2)
+                end
+            end
+            if data.player and r.iconButton then
+                if r.iconButton.normalEnter then r.iconButton:SetScript("OnEnter",r.iconButton.normalEnter) end
+                if data.shared then
+                    local m=panel.theme.metrics
+                    r.iconButton:SetSize(34,34)
+                    r.iconButton:SetPoint("TOPLEFT",m.rowIcon+(m.rowIconSize-34)/2,-(m.rowHeight-34)/2)
+                end
+            end
+            if data.shared then
+                if not r.wifi then
+                    r.wifi=r.iconButton:CreateTexture(nil,"OVERLAY")
+                    r.wifi:SetTexture("Interface\\AddOns\\NeedForGreed\\Shared")
+                    r.wifi:SetSize(15,15)
+                    r.wifi:SetPoint("CENTER",r.iconButton,"CENTER",9,-10)
+                end
+                r.wifi:SetVertexColor(unpack(c.gold))
+                r.wifi:Show()
+            elseif r.wifi then r.wifi:Hide() end
             showChoices(r,data.pending,panel.theme.metrics.padding)
             if data.score and data.score>0 then
                 if not r.meter then r.meter = panel.ui.fill(r,46,39,1,2,c.mint) end
@@ -496,6 +609,11 @@ local function dressRows(panel,hovered,drop)
                     r:SetScript("OnEnter",rollTooltip)
                 end
                 if r==hovered and drop==data.drop and r:IsMouseOver() then rollTooltip(r) end
+                if not r.iconButton.originalClick then
+                    r.iconButton.originalClick=r.iconButton:GetScript("OnClick")
+                    r.iconButton.normalEnter=r.iconButton:GetScript("OnEnter")
+                    r.iconButton:SetScript("OnClick",G.artworkClick)
+                end
                 r.iconButton:SetScript("OnEnter",hoverItem)
                 red,green,blue = itemColor(data.drop.link)
             elseif data.winnerName and data.winnerName~=c.white then
@@ -525,6 +643,7 @@ local function dressRows(panel,hovered,drop)
                     r.value:SetWidth(width)
                 end
             end
+            warning(r,data)
         end
     end
 end
@@ -764,20 +883,15 @@ local function click(row)
     elseif row.candidate then
         favorite(row.candidate)
     elseif row.drop then
-        if IsModifiedClick("CHATLINK") then
-            HandleModifiedItemClick(row.drop.link)
-        elseif not selected then
+        if not G.modifiedRoll(row) and not selected then
             push()
             selected = row.drop
             draw()
         end
     elseif row.player or row.participant then
-        local keep = view=="Players" and not selected
         push()
-        if not keep then
-            setQuery("")
-            today = false
-        end
+        setQuery("")
+        today = false
         person, selected, page, mine, reverse = row.player or row.participant, nil, 1, false, false
         draw()
     end
@@ -814,6 +928,9 @@ local function option(button)
         today, mine, reverse = false, false, false
     elseif key=="winner" then
         return click({participant=selected.winner})
+    elseif key=="shared" then
+        local enabled=NeedForGreedPrefs.enabled
+        enabled.showShared=not enabled.showShared
     elseif key=="today" then today = not today
     elseif key=="mine" then mine = not mine
     elseif key=="reverse" then reverse = not reverse end
@@ -831,7 +948,13 @@ local function controls()
     bar = u.place(CreateFrame("Frame",nil,body),0,top,W,44)
     search = u.input(bar,14,W-62,false)
     search:SetMaxLetters(128)
-    search:SetTextInsets(9,32,0,0)
+    shared=u.button(search,W-166,0,104,30,option)
+    shared.key,shared.sharedToggle="shared",true
+    u.fill(shared,0,4,1,22,c.edge)
+    u.fill(shared,8,7,16,16,c.gold)
+    u.fill(shared,9,8,14,14,c.night,"BORDER")
+    shared.check=u.symbol(shared,"C",9,8,14,14,14,c.gold)
+    shared.caption=u.label(shared,28,0,74,30,"input",c.white)
     prompt = u.label(search,9,0,W-102,30,"input",c.dim,"LEFT","Item, player, dungeon, date or #ID…")
     clear = u.button(bar,W-80,8,32,30,function()
         search:SetText("")
@@ -966,7 +1089,16 @@ draw = function()
     end
     local query = editing and filter:GetText() or search:GetText()
     local rows, total, pages, index = {}, 0, 1
-    prompt:SetText(L(visits and "Dungeon, date or character…" or "Item, player, dungeon, date or #ID…"))
+    local players=mode=="Players"
+    local reserve=players and 104 or 0
+    shared:SetShown(players)
+    shared.check:SetShown(NeedForGreedPrefs.enabled.showShared)
+    shared.caption:SetText(L("Shared"))
+    shared.tip=L("Show reports from other players. Does not change sharing or alerts.")
+    search:SetTextInsets(9,32+reserve,0,0)
+    clear:SetPoint("TOPLEFT",panel.theme.metrics.width-80-reserve,-8)
+    prompt:SetWidth(panel.theme.metrics.width-102-reserve)
+    prompt:SetText(L(players and "Find player or realm…" or visits and "Dungeon, date or character…" or "Item, player, dungeon, date or #ID…"))
     help.title = L("Search the entire journal")
     help.tip = table.concat({L("Combine words: Iris need lost"),L("Item name or #ID, player, dungeon, boss, date"),
         L("Range: from:2026-12-01 to:2026-12-20"),L("Wins shows your character only. Players uses matching rolls.")},"\n")
@@ -992,9 +1124,10 @@ draw = function()
         total = 1+#favorites
     else
         results = visits and G.visits(db,query,today and date("%Y-%m-%d",time()))
-            or mode=="Dungeons" and G.visitDrops(db,visit.id)
+            or mode=="Dungeons" and G.visitDrops(db,visit.id,visit.player)
             or editing and G.candidates(db,me,favorites,query)
-            or G.query(db,mode,query,person or (mode=="Wins" or mine) and me,today and date("%Y-%m-%d",time()),reverse)
+            or G.query(db,mode,query,person or (mode=="Wins" or mine) and me,today and date("%Y-%m-%d",time()),reverse,
+                players and NeedForGreedPrefs.enabled.showShared and NeedForGreedPeers)
         total = #results
         pages = math.max(1,math.ceil(total/size))
         page = math.max(1,math.min(pages,page))
@@ -1012,7 +1145,7 @@ draw = function()
     end
     local subtitle = lifetime and L("Lifetime wins and losses") or editing and (L("Favorites").."  ·  "..#favorites.."/2")
         or selected and L("%d participants",#rows-1) or person and short(person)
-        or visits and L("Dungeon visits") or visit and visit.place
+        or visits and L("Dungeon visits") or visit and (visit.player and short(visit.player).."  ·  "..visit.place or visit.place)
         or #stack>0 and L("Item history  ·  %s",query)
         or view=="Players" and L("Win rates by player") or view=="Wins" and L("Your wins") or L("Group loot journal")
     local top = panel:ShowSection(view,fit(subtitle,420,"subtitle"))
@@ -1036,6 +1169,7 @@ draw = function()
     local empty = (query~="" or today or mine) and L("Nothing matches this search.") or mode=="Wins" and L("No confirmed wins yet.")
         or L("Your first group roll will appear here.")
     if mode=="Dungeons" and query=="" and not today then empty = visits and L("No dungeon visits yet.") or L("No drops this visit.") end
+    if person and query=="" and not today then empty=L("No local rolls recorded.") end
     if editing then empty = query=="" and L("No other players recorded yet.") or L("No matching players.") end
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
     panel:Render(groups,{start=top+44,flat=not lifetime,empty=empty})
@@ -1043,7 +1177,12 @@ draw = function()
 end
 
 local queued
+function G.refreshSharing()
+    if panel and panel:IsShown() and (view=="General" or view=="Players" and not person) then draw() end
+end
+
 function G.changed(event)
+    G.needRuns,G.verdicts=nil,nil
     if event then tracker:RollChanged(event) end
     if queued then return end
     queued = true
@@ -1075,8 +1214,13 @@ open = function(index)
     end
 end
 
+function G.openRun(id,name)
+    open("Dungeons")
+    click({visit={id=id,player=name,place=NeedForGreedVisits[id].place}})
+end
+
 local function inspect(row)
-    if IsModifiedClick("CHATLINK") then return HandleModifiedItemClick(row.drop.link) end
+    if G.modifiedRoll(row) then return end
     setQuery("")
     open("Ledger")
     click(row)
@@ -1084,6 +1228,7 @@ end
 
 function G.login(history,home)
     db, realm = history,home
+    G.history=history
     NeedForGreedPrefs = NeedForGreedPrefs or {classTheme=true}
     local prefs = NeedForGreedPrefs
     me = UnitName("player").."-"..realm
@@ -1092,12 +1237,22 @@ function G.login(history,home)
     prefs.enabled = prefs.enabled or {}
     -- Old versions forced false; the tracker now always uses SwicUI's bar.
     prefs.enabled.drawer = true
+    if prefs.enabled.needWarnings==nil then prefs.enabled.needWarnings=true end
+    if prefs.enabled.frequentNeeds==nil then prefs.enabled.frequentNeeds=false end
+    if prefs.enabled.showShared==nil then prefs.enabled.showShared=true end
+    if prefs.enabled.groupAlerts==nil then prefs.enabled.groupAlerts=true end
     if prefs.enabled.minimap == nil then prefs.enabled.minimap = true end
     local _, class = UnitClass("player")
     if prefs.classTheme and UI.hasTheme(class) then
         prefs.theme = prefs.theme and prefs.theme:match(":art$") and UI.variants[class].id or class
     end
     G.setLanguage(prefs.language)
+    if prefs.enabled.shareParty==nil then prefs.enabled.shareParty=true end
+    if prefs.enabled.shareGuild==nil then prefs.enabled.shareGuild=true end
+    NeedForGreedMarks=NeedForGreedMarks or {}
+    NeedForGreedPeers=NeedForGreedPeers or {}
+    G.startAlerts()
+    G.startSharing(me)
     local function journal() open("Ledger") end
     local opts = {id="NeedForGreed", translate=L, title="Need for Greed", brand="Need for Greed", tabs={"Ledger","Settings"},
         standalone=true, sideDrawers=true, logo=logo, icon=icon, open=open, select=open,

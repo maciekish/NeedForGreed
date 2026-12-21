@@ -17,6 +17,14 @@ def resolve(path):
         return Path("NeedForGreed/Journal")
     if path == r"Interface\AddOns\NeedForGreed\DrownedCity":
         return Path("NeedForGreed/DrownedCity")
+    if path == r"Interface\AddOns\NeedForGreed\Warning":
+        return Path("NeedForGreed/Warning")
+    if path == r"Interface\AddOns\NeedForGreed\Frequent":
+        return Path("NeedForGreed/Frequent")
+    if path == r"Interface\AddOns\NeedForGreed\Shared":
+        return Path("NeedForGreed/Shared")
+    if path == r"Interface\AddOns\NeedForGreed\Both":
+        return Path("NeedForGreed/Both")
     return original(path)
 preview.asset=resolve
 
@@ -109,7 +117,7 @@ function scene(theme,view,zoom)
     if view=="bottom" or view=="top" then
         local sample={}
         for i,d in ipairs(drops) do sample[i]=d end
-        local hunter="Zgonislaw Pudlowski-Forever"
+        local hunter="Willow Greenbough-Forever"
         for k=1,3 do
             local row={}
             for key,v in pairs(drops[13-k]) do row[key]=v end
@@ -119,11 +127,20 @@ function scene(theme,view,zoom)
                 ["Pip-Forever"]={class="WARRIOR",choice="Pass"},
                 ["Dusk-Forever"]={class="DRUID",choice="Greed",roll=k>1 and 84 or nil}}
             row.winner=k>1 and hunter or nil
+            if k==2 then row.unequipped=sim.clock end
             sample[13-k]=row
         end
         NeedForGreedDB=sample
     end
     NeedForGreedPrefs = {language=locale,theme=theme,enabled={drawer=false,minimap=false},scalePercent=75}
+    NeedForGreedMarks,NeedForGreedPeers={},{}
+    if view=='Players' then
+        NeedForGreedPrefs.enabled.frequentNeeds=true
+        local day=sim.clock
+        NeedForGreedPeers={['Fenn-Forever']={ninja=day-86400},['Ash-Forever']={needy=day-172800}}
+        NeedForGreedMarks={['Fenn-Forever']={ninja=sim.clock},['Bramble-Forever']={needy=sim.clock},
+            ['Pip-Forever']={ninja=sim.clock,needy=sim.clock}}
+    end
     NeedForGreedPrefs.dungeon={visit=4,place=sim.zone,first=7,started=NeedForGreedVisits[4].started}
     if view=='Lifetime' or view=='picker' then
         NeedForGreedPrefs.favorites={'Fenn-Forever','Dusk-Forever'}

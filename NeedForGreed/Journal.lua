@@ -39,6 +39,7 @@ local function tally(totals,name,d,p)
         s = blank(name)
         totals[name] = s
     end
+    if not s.last or d.at>s.last then s.last,s.guid=d.at,p.guid end
     if p.choice == "Pass" then s.passes = s.passes+1 end
     if not d.winner or (p.choice ~= "Need" and p.choice ~= "Greed") then return end
     local category = s[p.choice]
@@ -83,8 +84,8 @@ function G.candidates(db,me,favorites,query)
 end
 
 local function rank(a,b)
-    if a.both.wins ~= b.both.wins then return a.both.wins > b.both.wins end
-    if a.both.n ~= b.both.n then return a.both.n > b.both.n end
+    if a.last ~= b.last then return (a.last or 0) > (b.last or 0) end
+    if a.reported ~= b.reported then return a.reported > b.reported end
     return a.name < b.name
 end
 
@@ -102,7 +103,7 @@ local function parse(query)
     return terms, first, last, itemID
 end
 
-function G.query(db, view, query, person, today, reverse)
+function G.query(db, view, query, person, today, reverse, peers)
     local terms, first, last, itemID = parse(query)
     local list, totals = {}, {}
     for i=reverse and 1 or #db,reverse and #db or 1,reverse and 1 or -1 do
@@ -134,6 +135,18 @@ function G.query(db, view, query, person, today, reverse)
         end
     end
     if view == "Players" then
+        -- A report contains no roll history. It can match a name but
+        -- never satisfy a drop, date or item filter or change the rates.
+        if peers and not today and not itemID and first=="" and last=="9999-12-31" then
+            for name in pairs(peers) do
+                local peer=G.visiblePeer(name)
+                if peer and not totals[name] and matches(lower(name),terms) then
+                    local s=blank(name)
+                    s.reported=math.max(peer.ninja or 0,peer.needy or 0,peer.wasninja or 0,peer.wasneedy or 0)
+                    totals[name]=s
+                end
+            end
+        end
         for _, s in pairs(totals) do list[#list+1] = s end
         table.sort(list,rank)
     end
@@ -230,10 +243,10 @@ function G.visits(db,query,today)
     return list
 end
 
-function G.visitDrops(db,id)
+function G.visitDrops(db,id,player)
     local list, order = {}, {}
     for i,d in ipairs(db) do
-        if d.visit==id or (d.visit==nil and d.place==id) then
+        if (d.visit==id or (d.visit==nil and d.place==id)) and (not player or d.players[player]) then
             list[#list+1], order[d] = d, i
         end
     end

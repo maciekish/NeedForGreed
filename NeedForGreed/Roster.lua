@@ -76,6 +76,7 @@ local function record(d,name,m)
     local ok,c=pcall(scan.get,m.guid)
     if not ok then G.inspectFailed=true; return end
     local p=d.players[name] or m
+    p.guid=p.guid or m.guid
     p.class=p.class or m.class
     p.role=m.role or p.role
     if type(c)~="table" or type(c.at)~="number" or c.class and p.class and c.class~=p.class then return end
@@ -145,6 +146,7 @@ local function trim(group)
     end
 end
 function G.endChecks()
+    G.queueSharing()
     for d in pairs(watches) do if finished(d) then stop(d) end end
 end
 

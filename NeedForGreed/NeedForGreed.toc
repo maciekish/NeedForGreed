@@ -4,10 +4,10 @@
 ## Author: maciekish
 ## X-Website: https://github.com/maciekish/NeedForGreed
 ## X-Curse-Project-ID: 1892824
-## Version: 1.1.0
+## Version: 1.2.0
 ## Dependencies: SwicUI
 ## OptionalDeps: ForeverDungeonJournal, ForeverLevelingBiS
-## SavedVariables: NeedForGreedDB, NeedForGreedVisits
+## SavedVariables: NeedForGreedDB, NeedForGreedVisits, NeedForGreedMarks, NeedForGreedPeers, NeedForGreedCharacters
 ## SavedVariablesPerCharacter: NeedForGreedPrefs
 ## IconTexture: Interface\AddOns\NeedForGreed\Dice
 
@@ -23,5 +23,8 @@ Weights.lua
 Roster.lua
 Capture.lua
 Journal.lua
+Alerts.lua
+Sharing.lua
+Report.lua
 Settings.lua
 Panel.lua

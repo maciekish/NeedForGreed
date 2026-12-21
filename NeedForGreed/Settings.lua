@@ -1,5 +1,22 @@
 local _, G = ...
 local UI, L = SwicUI, G.L
+local sounds = {
+    {"raid","Raid warning","RAID_WARNING"}, {"boss","Boss warning","RAID_BOSS_EMOTE_WARNING"},
+    {"ready","Ready check","READY_CHECK"}, {"ping","Map ping","MAP_PING"},
+    {"alarm","Alarm clock","ALARM_CLOCK_WARNING_1"}, {"queue","PvP queue","PVP_THROUGH_QUEUE"},
+    {"off","Off"},
+}
+local preview
+function G.playAlert(test)
+    if preview then StopSound(preview); preview=nil end
+    for _,s in ipairs(sounds) do
+        if s[1]==NeedForGreedPrefs.sound and s[3] and SOUNDKIT and SOUNDKIT[s[3]] then
+            local played,id=PlaySound(SOUNDKIT[s[3]])
+            if test and played then preview=id end
+            return
+        end
+    end
+end
 local pages = {
     {key="Ledger", name="Ledger"}, {key="Wins", name="Wins"},
     {key="Players", name="Players"}, {key="Lifetime", name="Lifetime"},
@@ -54,6 +71,7 @@ end
 
 -- Journal and settings share one independently placed, screen-clamped window.
 function G.settings(db, host, opts, class, book)
+    db.sound=db.sound or "raid"
     local showMinimap = host.ui.minimap(db, opts.open)
     local pos = db.settingsPosition or {anchor="CENTER", x=0, y=0}
     db.settingsPosition = pos
@@ -74,6 +92,15 @@ function G.settings(db, host, opts, class, book)
             host:SetTheme(id)
             host:UpdateCounter(host.bar.expanded)
             f:SetTheme(id)
+        elseif row.sound then
+            db.sound=row.key
+            G.playAlert(true)
+            book.redraw()
+        elseif row.toggle then
+            db.enabled[row.key] = not row.on
+            if row.key=="shareGuild" or row.key=="shareParty" then G.configureSharing() end
+            if host:IsShown() and not host:IsClosing() then host:Refresh() end
+            book.redraw()
         elseif row.key=="minimap" then
             db.enabled.minimap = not row.on
             showMinimap(db.enabled.minimap)
@@ -110,6 +137,26 @@ function G.settings(db, host, opts, class, book)
         local general = {key="General", name="General", rows={
             {key="minimap", label=L("Minimap button"), detail=L("Left-click for tracker, right-click for settings"), on=db.enabled.minimap},
         }}
+        local function toggle(key,label,detail)
+            general.rows[#general.rows+1]={key=key,toggle=true,label=L(label),detail=L(detail),on=db.enabled[key]}
+        end
+        toggle("needWarnings","Red Need warnings","Unusable or not equipped")
+        toggle("frequentNeeds","Frequent Need rolls","3 in a row or >50% after 6 rolls")
+        toggle("groupAlerts","Group alerts","Private warning on rejoining")
+        toggle("shareGuild","Guild sharing","Name, reason and date only")
+        toggle("shareParty","Party sharing","Name, reason and date only")
+        general.rows[#general.rows+1]={key="received",label=L("Reports received"),detail=L("Since login or reload"),
+            icon="I",value=tostring(G.received)}
+        if G.shareIssue then
+            general.rows[#general.rows+1]={key="shareWarning",label=L("Sharing warning"),
+                icon="I",detail=L(G.shareIssue),value="",color=host.theme.colors.amber}
+        end
+        local audio={key="Warning sound",name="Warning sound",rows={}}
+        for _,s in ipairs(sounds) do
+            local on=db.sound==s[1]
+            audio.rows[#audio.rows+1]={key=s[1],label=L(s[2]),sound=true,on=on,icon=on and "C" or "0",
+                value="",tip=L("Select and preview")}
+        end
         local languages = {key="Language",name="Language",rows={}}
         local function language(code,name)
             local chosen = db.language==code
@@ -119,7 +166,7 @@ function G.settings(db, host, opts, class, book)
         language(nil,L("Automatic"))
         for _,lang in ipairs(G.languages) do language(lang[1],lang[2]) end
         local themes = {key="Theme", name="Theme", children=themeGroups(db, host.theme.id, class)}
-        local groups = query~="" and {general, languages, themes} or key=="Theme" and themes.children or {general,languages}
+        local groups = query~="" and {general,audio,languages,themes} or key=="Theme" and themes.children or {general,audio,languages}
         if notice then
             if key=="Theme" and query=="" then
                 table.insert(groups,1,{key="Status",name="General",rows={notice}})

@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: maciekish/SwicUI
-          ref: v1.9.2
+          ref: v1.10.0
           path: .deps/SwicUI
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +41,9 @@ jobs:
           find NeedForGreed tests -type f -name '*.lua' -print0 | xargs -0 -n1 luac5.1 -p
           lua5.1 tests/check.lua
           python3 -B tools/badge.py
-          git diff --exit-code -- NeedForGreed/Dice.tga NeedForGreed/Journal.tga
+          icons=(NeedForGreed/{Dice,Journal,Warning,Frequent,Both,Shared}.tga)
+          git ls-files --error-unmatch -- "${icons[@]}"
+          git diff --exit-code -- "${icons[@]}"
           python3 -B "$SWICUI_DIR/scripts/test_release.py"
       - name: Render all views of every theme
         run: |

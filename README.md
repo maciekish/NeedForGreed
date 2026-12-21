@@ -3,15 +3,19 @@
 A group loot tracker and searchable roll journal for **World of Warcraft: Forever**.
 Find out who rolled Need, who passed, and where that sword went.
 
-[Download the latest release](https://github.com/maciekish/NeedForGreed/releases/latest) ·
-[Required: SwicUI](https://github.com/maciekish/SwicUI/releases/latest)
+**[Install Need for Greed on CurseForge](https://www.curseforge.com/wow/addons/need-for-greed)**
 
 ## Install
 
-Install SwicUI 1.9.1 or newer, then install Need for Greed. In WowUp use
-**Install from URL** with each GitHub repository. For manual installation,
-extract both release ZIPs into `_forever_/Interface/AddOns`. The folders
-NeedForGreed and SwicUI should sit side by side. Restart the game.
+In the CurseForge app, select **World of Warcraft: Forever** and install
+**Need for Greed**. Make sure **[SwicUI](https://www.curseforge.com/wow/addons/swicui)** (1.10.0 or newer) is enabled too.
+
+**Manual install:** Download the Forever ZIPs for
+[Need for Greed](https://github.com/maciekish/NeedForGreed/releases/latest) and
+[SwicUI](https://github.com/maciekish/SwicUI/releases/latest). Extract both
+into `_forever_/Interface/AddOns`, with the two addon folders side by side.
+In WowUp, you can also use **Install from URL** with each GitHub repository.
+Restart the game after the first install.
 
 ## Inspecting rolls
 
@@ -24,15 +28,18 @@ off-spec guesses. Ambiguous comparisons, unknown items, effects that cannot
 be priced and missing data may leave a blank. Old drops never acquire a
 percentage from someone's current gear.
 
-**(!)** marks a Need by an incompatible class, or a Need winner whose
-item was not equipped at a successful check. Hover for the reason. It
-does not imply intent. The first check is requested 45 seconds after the win.
+A **red circled exclamation mark** appears before the winner if their class
+cannot use the item they rolled Need on, or a successful check found it
+unequipped. Hover to see individual flags, even during a roll or when the
+flagged player lost. A flag does not imply intent.
+
+The first check is requested 45 seconds after the win.
 Range, combat, manual inspection and the shared one-minute limit may delay
 it. Incomplete gear reads do not create warnings. Rechecks stop on equip,
 departure or detected completion. Trade materials are not flagged.
 
 SwicUI keeps successful equipment and talent snapshots by character ID for
-up to a week, account-wide. No group data is sent to other players. Cached
+up to a week, account-wide. Equipment and talents stay local. Cached
 comparisons can be stale. The journal keeps the roll-time estimates, not a
 second copy of everyone's equipment. Missing integrations are reported once
 per session in Settings. Older SwicUI builds still support the basic journal.
@@ -79,7 +86,10 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   a dash and passes come last. The tooltip includes the time, location,
   encounter when known and item ID. Your wins say
   **Won** in gold. Other winners use their class color when known.
-  Shift-click an item to insert its link into an open chat edit box.
+  Shift-click the **item icon** to insert its link into chat. Shift-click
+  the **row** in a party to preview names, signed upgrades, choices, roll
+  scores and the winner. Only confirmation sends it to that party, without
+  flags. Changing groups cancels the report.
   Switch between all dates and today, your rolls and everyone’s, or newest
   and oldest first. Select **Item history** for every drop of the same item ID.
   Step through adjacent drops or click a participant to see their history.
@@ -99,8 +109,20 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   re-entry and a repair trip can look identical.
   Older drops without visit IDs appear as **Earlier drops** for known
   dungeon locations. Other unclassified loot remains in Ledger.
-* **Players** — Need, Greed and combined rates. Hover for the actual
-  wins/attempts and passes. Click for matching drops and a shortcut to add or remove a favorite.
+* **Players** — most recently met first. Hover for Need, Greed and combined
+  win rates, attempts and passes. Click for all recorded rolls across your
+  account, ignoring the current search. Right-click a name to set or clear
+  either flag. A split icon means both apply. Manual changes do not alter
+  the evidence on a particular roll.
+* **Need warnings** — red roll warnings default on. Optional amber warnings
+  show three consecutive Needs or more than half the group-roll drops in
+  one visit. The percentage rule needs at least six recorded choices from
+  that player in that visit. Exactly half never qualifies.
+* **Group alerts** — two separate red findings in one finished visit or
+  the same majority rule create a lasting ninja-loot flag. A streak alone
+  creates a frequent-Need flag. A returning player triggers a private chat
+  alert with a link to the last recorded run when available. Alerts default
+  on; choose a sound, mute it or disable alerts entirely.
 * **Lifetime** — type /nfg lifetime or open the Lifetime section. Your current
   character is always first. Choose **Edit favorites**, search by name or
   realm, click **Add** or **Remove**, then **Done**. Each character can
@@ -116,6 +138,19 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   per character; the ledger is account-wide. Follow the game language or
   choose English, German, Spanish, French, Polish, Brazilian Portuguese or
   Russian under **General**. Item names follow the game client.
+* **Player flag sharing** — guild and party sharing both default on. Each
+  can be turned off independently. Only a realm-qualified character name,
+  the ninja-loot or frequent-Need flag or clear, the change timestamp and
+  an eight-character party token when available are sent. The token is
+  derived from the original party ID, not a list of bystanders. Unknown
+  groups are not assigned a made-up ID. One report can still warn you. Hover Wi-Fi for details or uncheck **Shared** in Players to
+  hide reports. Settings shows delivery problems and the number received
+  since login or reload. Peer reports are not verified or forwarded.
+  Newest change wins per flag. A known flag that is cleared still triggers
+  a **Previously flagged** alert for seven days. Delivery is best effort.
+  Known alts stay local and cannot clear their own flags. The two live-test
+  characters Zgonislaw Pudlowski and Major Flockup can test self-clears;
+  neither is exempt from detection or the seven-day warning.
 
 A win rate is wins divided by decided attempts in that category, not average
 roll value. Both uses the sum of wins over the sum of attempts. A Greed
@@ -125,19 +160,35 @@ A dash means no qualifying attempts. A leader or tie is not a confirmed win.
 
 History begins with observed group rolls. The addon reads native loot history
 and localized roll announcements, never guesses from ordinary loot pickups,
-never rolls for you and never sends data. Missing events can leave a record
+and never rolls for you. Missing events can leave a record
 incomplete; if identical drops lack distinguishing IDs in chat, attribution
 is best effort until native rosters arrive. Matching loot-history IDs join
 chat and native results. Older unambiguous duplicate rows are suppressed
 in the journal without deleting saved records. No history cap. WoW persists
 SavedVariables on logout or reload; the machine's existing file sync policy applies.
 
+## Screenshots
+
+Offline examples with sample characters and loot. Amber warnings are enabled.
+
+![Active roll with estimates, choices and Need counts](screenshots/roll-report.jpg)
+![Players with a split warning and shared reports](screenshots/players.jpg)
+
+## Sharing cadence
+
+Only your own observations and manual changes go out. Messages are
+batched up to 200 bytes per channel, three seconds apart, with a minute
+pause after six batches. Group changes are coalesced. A staggered hourly
+refresh gives returning members another chance to receive reports.
+Each group’s latest change is retained separately; two groups are not
+currently required. The server can restrict or drop addon messages.
+
 ## Development
 
 Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
 Run lua5.1 tests/check.lua. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
-CI uses SwicUI v1.9.2 and the offline renderer from Preflight v1.4.0.
+CI uses SwicUI v1.10.0 and the offline renderer from Preflight v1.4.0.
 For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`
 to verify the count-only drawer across themes and dock positions. The released
 SwicUI 1.9.1 and 1.9.2 builds ignore this option.

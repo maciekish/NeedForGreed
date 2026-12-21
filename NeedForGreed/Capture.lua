@@ -61,6 +61,14 @@ local function identifySelf()
             end
         end
     end
+    -- Only identity evidence from this account, never a peer's alt list.
+    NeedForGreedCharacters=NeedForGreedCharacters or {}
+    local own=NeedForGreedCharacters
+    own[me]=owner
+    for name in pairs(aliases) do own[name]=owner end
+    for _,v in pairs(NeedForGreedVisits) do
+        if v.name and v.owner then own[v.name]=v.owner end
+    end
     if next(aliases) then
         for _,d in ipairs(NeedForGreedDB) do foldSelf(d) end
     end
@@ -91,6 +99,7 @@ end
 
 local function newDrop(link, at, visit)
     local d = {at=at, visit=visit or false, owner=owner, place=location(), link=link, players={}}
+    if at>=time()-30 then d.partyToken=G.partyToken() end
     db[#db+1] = d
     if db ~= NeedForGreedDB then NeedForGreedDB[#NeedForGreedDB+1] = d end
     active[#active+1] = d
@@ -263,6 +272,7 @@ local function notify(d,resolved)
         end
     end
     G.changed(event)
+    if d.winner or d.allPassed then G.queueSharing() end
 end
 
 local function chat(text)
@@ -297,6 +307,7 @@ local function participantName(p)
     if known(p.isSelf) or (guid and guid==owner) then
         if name and name~=me then
             aliases[name]=true
+            NeedForGreedCharacters[name]=owner
             NeedForGreedPrefs.selfAlias,NeedForGreedPrefs.selfOwner=name,owner
         end
         return me
@@ -561,6 +572,15 @@ local function enterWorld(reload)
                 waiting[d] = true
             end
         end
+    end
+    if previous and previous.left and not previous.completed and not previous.finalKill then
+        local left=previous.left
+        C_Timer.After(math.max(1,left+1801-time()),function()
+            if previous.left==left and time()-left>1800 then
+                G.verdicts=nil
+                G.queueSharing()
+            end
+        end)
     end
     G.endChecks()
     G.changed(reload and next(waiting) and "pending")
