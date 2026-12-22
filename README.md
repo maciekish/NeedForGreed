@@ -169,7 +169,8 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   positions, 16 paired theme previews and class matching. Settings are
   per character; the ledger is account-wide. Follow the game language or
   choose English, German, Spanish, French, Polish, Brazilian Portuguese or
-  Russian under **General**. Item names follow the game client.
+  Russian under **General**. With SwicUI 1.12.0 or later, compatible addons
+  share your language choice for that character. Item names follow the game client.
 * **Player flag sharing** — guild and party sharing both default on. Each
   can be turned off independently. Only a realm-qualified character name,
   the reason or clear, the change timestamp and
@@ -244,7 +245,7 @@ item database. Add `--details` to see missing or approximate peer scores.
 These optional replays use synthetic equipment, not SavedVariables, and
 simulate game API calls. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
-CI tests SwicUI v1.11.0 and v1.10.0 and the offline renderer from Preflight v1.4.0.
+CI tests SwicUI v1.12.0 and v1.11.0 and the offline renderer from Preflight v1.4.0.
 For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`
 to verify the count-only drawer across themes and dock positions. The released
 SwicUI 1.9.1 and 1.9.2 builds ignore this option.
