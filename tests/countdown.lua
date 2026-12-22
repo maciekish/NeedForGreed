@@ -27,8 +27,18 @@ local function toggle()
     sim.wow.find(function(b) return b:GetParent()==NeedForGreedPanel.bar and b.kind=="Button" and not b.tip end):Click()
 end
 
+local drawer=NeedForGreedPanel
+if drawer.bar.hoverDriver then
+    function drawer.bar:IsMouseOver() return true end
+    drawer.bar:Fire("OnEnter")
+    drawer.bar.hoverDriver:Fire("OnUpdate",.2)
+    assert(drawer:IsPeeking() and drawer:IsShown())
+end
 sim.links[1]=link(1)
 sim.fire("START_LOOT_ROLL",1)
+if drawer.bar.hoverDriver then
+    assert(not drawer:IsPeeking() and not drawer.bar.hoverDriver:GetScript("OnUpdate"))
+end
 chat("You have selected Need for: "..link(1))
 chat("Need Roll - 91 for "..link(1).." by Iris")
 native(1,false)

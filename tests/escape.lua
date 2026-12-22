@@ -33,4 +33,15 @@ assert(not main:IsShown(),"manual close stopped working")
 SlashCmdList.NEEDFORGREED("lifetime")
 escape()
 assert(not settings:IsShown() and not main:IsShown())
+if main.bar.hoverDriver then
+    function main.bar:IsMouseOver() return true end
+    main.bar:Fire("OnEnter")
+    main.bar.hoverDriver:Fire("OnUpdate",.2)
+    assert(main:IsPeeking())
+    SlashCmdList.NEEDFORGREED()
+    assert(main:IsShown() and not main:IsPeeking() and not main:IsClosing())
+    SlashCmdList.NEEDFORGREED()
+    main:Fire("OnUpdate",1)
+    assert(not main:IsShown())
+end
 print("PASS Escape closes the journal and settings, respects focused search and keeps the drawer")

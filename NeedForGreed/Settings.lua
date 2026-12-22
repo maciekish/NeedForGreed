@@ -144,6 +144,10 @@ function G.settings(db, host, opts, class, book)
         local function toggle(key,label,detail)
             general.rows[#general.rows+1]={key=key,toggle=true,label=L(label),detail=L(detail),on=db.enabled[key]}
         end
+        if host.ClaimDrawer then
+            toggle("expandOnHover","Expand on hover","Point at the drawer header")
+            general.rows[#general.rows].on = db.enabled.expandOnHover~=false
+        end
         toggle("needWarnings","Red Need warnings","Unusable or not equipped")
         toggle("frequentNeeds","Frequent Need rolls","3 in a row or >50% after 6 rolls")
         toggle("groupAlerts","Group alerts","Private warning on rejoining")

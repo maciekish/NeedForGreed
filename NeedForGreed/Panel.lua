@@ -798,6 +798,8 @@ local function trackerControls()
         if not self:IsShown() or self:IsClosing() then
             open(1)
             automatic = true
+        elseif self.ClaimDrawer and self:ClaimDrawer() then
+            automatic = true
         elseif not automatic then return end
         if event=="pending" then
             if deadline then
@@ -1320,13 +1322,14 @@ function G.changed(event)
     end)
 end
 
-open = function(index)
+open = function(index,peeking)
     if index==2 or type(index)=="string" then
         selectView(index==2 and "General" or index)
         panel:Show()
         if panel.Raise then panel:Raise() end
         return
     end
+    if not peeking and tracker.ClaimDrawer and tracker:ClaimDrawer() then return end
     tracker:CancelCountdown()
     if tracker:IsShown() and not tracker:IsClosing() then
         tracker:Slide(tracker:GetHeight(),0)
@@ -1382,7 +1385,7 @@ function G.login(history,home)
     G.startSharing(me)
     local function journal() open("Ledger") end
     local opts = {id="NeedForGreed", translate=L, title="Need for Greed", brand="Need for Greed", tabs={"Ledger","Settings"},
-        standalone=true, sideDrawers=true, logo=logo, icon=icon, open=open, select=open,
+        standalone=true, sideDrawers=true, hoverExpand=true, logo=logo, icon=icon, open=open, select=open,
         drawerBackground=UI.media.."Skies\\citadel",
         redraw=function()
             if bookArt then bookArt:SetVertexColor(unpack(c.white)) end

@@ -90,6 +90,13 @@ slash()
 main:Fire("OnUpdate",1)
 wow.find(function(f) return f.tip=="Settings" end):Click()
 assert(settings:IsShown() and label("Scale") and main:IsShown())
+if main.bar.hoverDriver then
+    assert(row("expandOnHover").data.on)
+    row("expandOnHover"):Click()
+    assert(prefs.enabled.expandOnHover==false and not row("expandOnHover").data.on)
+    row("expandOnHover"):Click()
+    assert(prefs.enabled.expandOnHover)
+end
 row("minimap"):Click()
 assert(NeedForGreedMinimapButton:IsShown())
 local slider=wow.find(function(f) return f:GetScript("OnMouseDown") and f:GetWidth()>100 end)

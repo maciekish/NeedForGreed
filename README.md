@@ -17,6 +17,13 @@ into `_forever_/Interface/AddOns`, with the two addon folders side by side.
 In WowUp, you can also use **Install from URL** with each GitHub repository.
 Restart the game after the first install.
 
+With SwicUI 1.11.0 or later, enable **Theme → Use global theme** to
+follow the account-wide choice. Open a run or a player to slide into
+details. Back returns to your place, and Escape closes the large journal
+without hiding the tracker.
+Hover over the header to peek inside the drawer. Click the arrow to keep
+it open, or turn off **Expand on hover** in General.
+
 ## Inspecting rolls
 
 With an inspection-capable SwicUI, hover a live choice to see the whole
@@ -220,7 +227,7 @@ verified identity system or a guarantee of delivery.
 Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
 Run lua5.1 tests/check.lua. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
-CI uses SwicUI v1.10.0 and the offline renderer from Preflight v1.4.0.
+CI tests SwicUI v1.11.0 and v1.10.0 and the offline renderer from Preflight v1.4.0.
 For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`
 to verify the count-only drawer across themes and dock positions. The released
 SwicUI 1.9.1 and 1.9.2 builds ignore this option.
