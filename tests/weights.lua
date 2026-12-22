@@ -120,3 +120,64 @@ issecretvalue=nil
 ForeverLevelingBiS_API.GetWeights=function() return {dps=2,speedFastA=-1},{} end
 items.up.lines[1].rightText="Speed 1.60"; assert(G.estimate("up",cache,false)==nil)
 print("weights: ok")
+
+-- The Hunter has custom weights for a different setup. A main-hand
+-- sword can replace a generic one-hand sword, even with an on-hit effect.
+local saber="item:274603"
+local outlaw="item:16886"
+local fist="item:7683"
+items[saber]=weapon(27.5,"2.40",7,"INVTYPE_WEAPONMAINHAND")
+items[saber].lines[2]={leftText="Chance on hit: Frost damage"}
+items[outlaw]=weapon(20.37,"2.70",7,"INVTYPE_WEAPON")
+items[fist]=weapon(21.88,"1.60",13,"INVTYPE_WEAPON")
+local hunter={class="HUNTER",level=37,tree=2,gear={[16]=outlaw,[17]=fist,[1]="old"}}
+local line={spec="marksmanship",setup="dualwield",compare="worn"}
+local setupSeen,scored
+local api=ForeverLevelingBiS_API
+api.GetSpecLines=function() return {line} end
+api.GetWeights=function(_,spec,level,setup)
+    assert(spec=="marksmanship" and level==37)
+    setupSeen=setup
+    return {int=2},{profile=setup=="twohand"}
+end
+api.GetGain=function(link)
+    if link==saber then return -4 end
+    return 10
+end
+api.ScoreItem=function(link,off)
+    assert(not off)
+    if link==outlaw then scored=true; return 40 end
+    assert(link=="old")
+    return 20
+end
+assert(G.estimate("new",hunter,true)==50 and setupSeen=="dualwield","wrong Hunter setup")
+assert(G.estimate(saber,hunter,true)==-10 and scored,"main-hand-only over one-hand")
+scored=false
+assert(G.estimate(saber,hunter,false)==nil and not scored,"owner score leaked to another Hunter")
+line.compare="set"
+assert(G.estimate(saber,hunter,true)==nil and not scored)
+line.compare="worn";line.spec="survival"
+assert(G.estimate(saber,hunter,true)==nil and not scored)
+line.spec="marksmanship";line.setup="twohand"
+assert(G.estimate(saber,hunter,true)==nil and not scored)
+line.setup="dualwield"
+local previousLink=GetInventoryItemLink
+function GetInventoryItemLink(unit,slot)
+    assert(unit=="player")
+    if slot==16 then return "mainGeneric" end
+    if slot==17 then return fist end
+end
+local previousScore=api.ScoreItem
+api.ScoreItem=function(link) assert(link=="mainGeneric");return 20 end
+assert(G.estimate(saber,hunter,true)==-20,"stale main-hand denominator")
+assert(hunter.gear[16]==outlaw,"must not change shared snapshot")
+api.ScoreItem=previousScore
+GetInventoryItemLink=previousLink
+api.GetGain=function() return nil,true end
+local score,pending=G.estimate(saber,hunter,true)
+assert(score==nil and pending)
+api.GetGain=function() return nil,false end
+assert(G.estimate(saber,hunter,true)==nil)
+api.GetGain=function() error("changed API") end
+assert(G.estimate(saber,hunter,true)==nil)
+print("PASS Hunter profile isolation and main-hand comparison using native worn gain")
