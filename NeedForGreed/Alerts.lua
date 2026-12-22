@@ -37,13 +37,17 @@ local function stats(run)
     if run.stats then return run.stats end
     run.stats={}
     local ordered=G.visitDrops(run,run[1].visit)
+    -- Keep excluded drops in sequence to break streaks, but never
+    -- include them in a player's evidence or majority denominator.
+    local total=0
+    for _,d in ipairs(ordered) do if d.autoEligible then total=total+1 end end
     local group=ordered[1].partyToken
     for i=#ordered,1,-1 do
         local d=ordered[i]
         if d.partyToken~=group then group=nil end
         for who,p in pairs(d.players) do
-            if p.choice and not G.testCharacter(who) then
-                local s=run.stats[who] or {count=0,total=#ordered,results=0,red=0}
+            if d.autoEligible and p.choice and not G.testCharacter(who) then
+                local s=run.stats[who] or {count=0,total=total,results=0,red=0}
                 run.stats[who]=s
                 if p.guid and s.guid and p.guid~=s.guid then s.ambiguous=true end
                 s.guid=s.guid or p.guid
@@ -73,7 +77,7 @@ local function majority(s)
 end
 
 function G.frequency(d,name)
-    if not d.visit then return end
+    if not d.autoEligible or not d.visit then return end
     local run=index()[d.visit]
     local s=run and stats(run)[name]
     if s and not s.ambiguous and s[d] and (s[d]>=3 or majority(s)) then return s,s[d] end
@@ -182,7 +186,7 @@ end
 
 function G.needFlags(d,name)
     local p=d.players[name]
-    if not p or p.choice~="Need" or p.excused or G.testCharacter(name) then return end
+    if not d.autoEligible or not p or p.choice~="Need" or p.excused or G.testCharacter(name) then return end
     local enabled=NeedForGreedPrefs.enabled
     local red=enabled.needWarnings and (p.restricted or d.winner==name and d.unequipped)
     if enabled.frequentNeeds then

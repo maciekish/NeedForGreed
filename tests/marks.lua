@@ -1,6 +1,6 @@
 local sim=dofile("tests/client.lua")
 local who="Pat-Forever"
-NeedForGreedDB[1]={at=sim.clock,owner=UnitGUID("player"),place=sim.zone,visit=sim.G.currentVisit,
+NeedForGreedDB[1]={autoEligible=true,at=sim.clock,owner=UnitGUID("player"),place=sim.zone,visit=sim.G.currentVisit,
     link="|Hitem:10|h[Cap]|h",players={[who]={choice="Need",class="HUNTER"}},winner=who}
 local book=NeedForGreedSettingsPanel
 local function row(key)

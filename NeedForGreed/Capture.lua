@@ -24,6 +24,41 @@ local function known(v)
     if not (issecretvalue and issecretvalue(v)) then return v end
 end
 
+-- The group count includes self. Being in a raid group outdoors is
+-- different from being inside a raid instance.
+function G.autoContext()
+    local kind=known(select(2,GetInstanceInfo()))
+    local count=known(GetNumGroupMembers())
+    return (kind=="party" or kind=="raid") and type(count)=="number" and count>=4
+end
+
+-- Only trust continuous, observed eligibility. Loot history can backfill
+-- old rolls, and item links may become available after the group changes.
+local window
+local function rollContext()
+    local visit=G.currentVisit
+    if not visit or not G.autoContext() then
+        window=nil
+        return {visit=visit}
+    end
+    if not window or window.visit~=visit then
+        window={visit=visit,since=api and api.GetLootHistoryTime and known(api.GetLootHistoryTime())}
+    end
+    return window
+end
+
+local function updateEligibility()
+    rollContext()
+    local changed
+    for d in pairs(waiting) do
+        if d.autoEligible and (not window or d.visit~=G.currentVisit) then
+            d.autoEligible=false
+            changed=true
+        end
+    end
+    if changed then G.changed() end
+end
+
 local function fullName(name)
     if not name or name == "" then return end
     local character,home = name:match("^([^-]+)%-(.*)$")
@@ -113,8 +148,9 @@ local function location()
     return place or "Unknown zone"
 end
 
-local function newDrop(link, at, visit)
+local function newDrop(link, at, visit, context)
     local d = {at=at, visit=visit or false, owner=owner, place=location(), link=link, players={}}
+    d.autoEligible=context~=nil and context==window and visit==G.currentVisit and G.autoContext()
     if at>=time()-30 then
         d.partyToken=G.partyToken()
         for name,a in pairs(requests) do
@@ -215,7 +251,7 @@ local function corroborates(d,e,p)
     return d.hasRoster and p and p.choice==e.choice and (not e.roll or e.roll==p.roll)
 end
 
-local function selectDrop(link, field, at, event, place, key, result, visit)
+local function selectDrop(link, field, at, event, place, key, result, visit, context)
     if not itemID(link) then return end
     local best, score, copies = nil, nil, 0
     for _, d in ipairs(active) do
@@ -265,7 +301,7 @@ local function selectDrop(link, field, at, event, place, key, result, visit)
         end
     end
     if not best then
-        best = newDrop(link,at,visit)
+        best = newDrop(link,at,visit,context)
         if place then best.place = place end
     end
     return best, copies > 1
@@ -288,6 +324,9 @@ end
 -- rows, and don't reopen a manually dismissed roll for each new vote.
 local function notify(d,resolved)
     local event
+    if not resolved and d.autoEligible and (d.visit~=G.currentVisit or not G.autoContext()) then
+        d.autoEligible=false
+    end
     G.watchRoll(d)
     if not resolved then
         if d.winner or d.allPassed then
@@ -307,6 +346,7 @@ local function chat(text)
     if not e then return end
     e.name = fullName(e.name)
     if aliases[e.name] then e.name=me end
+    -- A chat vote alone does not tell us when the roll began.
     local d, overlap = selectDrop(e.link, "chatID", time(), e, nil, e.history, nil, G.currentVisit)
     if not d then return end
     if d.hasRoster and (overlap or d.winner or d.allPassed) then return end
@@ -353,7 +393,8 @@ local function participant(d, p)
     end
 end
 
-local function snapshot(encounter, drop, boss, place, visit)
+local function snapshot(encounter, drop, boss, place, context)
+    local visit=context.visit
     if not drop then return end
     local link, start, key = known(drop.itemHyperlink), known(drop.startTime), known(drop.lootListKey)
     if not itemID(link) or not start or not key then return end
@@ -387,7 +428,10 @@ local function snapshot(encounter, drop, boss, place, visit)
             end
             if not visit and beforeEntry then place = "Unknown zone" end
         end
-        d, overlap = selectDrop(link,"stamp",at,nil,place,tostring(key),winner or known(drop.allPassed),visit)
+        -- Compare native milliseconds, not the rounded ledger timestamp.
+        local verified=context.since and start>=context.since and context
+        d, overlap = selectDrop(link,"stamp",at,nil,place,tostring(key),winner or known(drop.allPassed),visit,verified)
+        if not verified and not d.closedAt then d.autoEligible=false end
         if not d.rollID then observed[d] = time() end
         d.link, d.stamp = link, stamp
         native[stamp] = d
@@ -415,21 +459,21 @@ local function snapshot(encounter, drop, boss, place, visit)
     return true
 end
 
-local function scan(encounter, key, _, place, visit)
+local function scan(encounter, key, _, place, context)
     local info = api.GetInfoForEncounter(encounter)
     local boss = info and known(info.encounterName)
     if key then
-        return snapshot(encounter,api.GetSortedInfoForDrop(encounter,key),boss,place,visit)
+        return snapshot(encounter,api.GetSortedInfoForDrop(encounter,key),boss,place,context)
     end
     local drops = api.GetSortedDropsForEncounter(encounter) or {}
     local ready = #drops > 0
     for _, drop in ipairs(drops) do
-        if not snapshot(encounter,drop,boss,place,visit) then ready = false end
+        if not snapshot(encounter,drop,boss,place,context) then ready = false end
     end
     return ready
 end
 
-local function start(id, _, at, place, visit)
+local function start(id, _, at, place, context)
     local link = known(GetLootRollItemLink(id))
     if not itemID(link) then return end
     for _, d in ipairs(active) do
@@ -437,7 +481,7 @@ local function start(id, _, at, place, visit)
             return true
         end
     end
-    local d = selectDrop(link,"rollID",at,nil,place,nil,nil,visit)
+    local d = selectDrop(link,"rollID",at,nil,place,nil,nil,context.visit,context)
     d.rollID = id
     notify(d,d.closedAt or d.winner or d.allPassed)
     return true
@@ -446,11 +490,11 @@ end
 -- Cold item links can outlive one frame. Do not replay a stale callback
 -- after a history clear, or poll indefinitely when the roll has gone away.
 local delays = {.25,.5,1,2,4}
-local function capture(read, id, key, at, place, attempt, visit)
-    if read(id,key,at,place,visit) or not delays[attempt] then return end
+local function capture(read, id, key, at, place, attempt, context)
+    if read(id,key,at,place,context) or not delays[attempt] then return end
     local generation = native
     C_Timer.After(delays[attempt],function()
-        if generation == native then capture(read,id,key,at,place,attempt+1,visit) end
+        if generation == native then capture(read,id,key,at,place,attempt+1,context) end
     end)
 end
 
@@ -554,7 +598,7 @@ local function enterWorld(reload)
     local previous = prefs.dungeon and NeedForGreedVisits[prefs.dungeon.visit]
     if dungeon then syncTiming(previous) end
     dungeon, G.currentVisit = nil, nil
-    if kind=="party" and place and place~="" then
+    if (kind=="party" or kind=="raid") and place and place~="" then
         dungeon = prefs.dungeon
         if previous and previous.left and not previous.ghostAt and
             (previous.completed or previous.finalKill or time()-previous.left>30*60) then dungeon=nil end
@@ -609,6 +653,8 @@ local function enterWorld(reload)
             end
         end)
     end
+    window=nil
+    updateEligibility()
     G.endChecks()
     G.changed(reload and next(waiting) and "pending")
 end
@@ -647,11 +693,14 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
                 if p.class then classes[name] = p.class end
             end
             if d.owner == owner and d.at >= cutoff then
+                -- A reload leaves a gap in our observation of the group.
+                if not d.closedAt and not d.winner and not d.allPassed then d.autoEligible=false end
                 active[#active+1] = d
                 if d.stamp then native[d.stamp] = d end
             end
         end
         self:RegisterEvent("PLAYER_ENTERING_WORLD")
+        self:RegisterEvent("GROUP_ROSTER_UPDATE")
         self:RegisterEvent("START_LOOT_ROLL")
         if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("LFG_COMPLETION_REWARD") then
             self:RegisterEvent("LFG_COMPLETION_REWARD")
@@ -671,6 +720,7 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
     end
     prune(time())
     if event == "PLAYER_ENTERING_WORLD" then enterWorld(b)
+    elseif event=="GROUP_ROSTER_UPDATE" then updateEligibility()
     elseif event=="CHAT_MSG_SYSTEM" then resetMessage(known(a))
     elseif event=="PARTY_KILL" or event=="UNIT_DIED" or event=="CHAT_MSG_COMBAT_XP_GAIN" then afterJournal()
     elseif event=="BOSS_KILL" or event=="ENCOUNTER_END" then
@@ -679,7 +729,7 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
         local v = NeedForGreedVisits[G.currentVisit]
         if v and not v.completed then v.completed=time(); G.endChecks(); G.changed(); G.queueSharing() end
     elseif event == "CHAT_MSG_LOOT" then chat(known(a))
-    elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1,G.currentVisit)
+    elseif event == "START_LOOT_ROLL" then capture(start,a,nil,time(),location(),1,rollContext())
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
         -- Invalidate outstanding retries but retain identities for replays.
         native = {}
@@ -688,6 +738,6 @@ events:SetScript("OnEvent",function(self,event,a,b,_,__,success)
         end
     else
         local key = event == "LOOT_HISTORY_UPDATE_DROP" and b or nil
-        capture(scan,a,key,time(),location(),1,G.currentVisit)
+        capture(scan,a,key,time(),location(),1,rollContext())
     end
 end)

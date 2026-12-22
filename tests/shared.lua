@@ -9,12 +9,12 @@ if not SwicUI.inspect then
     print("PASS older SwicUI falls back to the native roster")
     return
 end
-local size,range=2,false
+local size,range=4,false
 function GetNumGroupMembers() return size end
-function UnitName(u) return u=="player" and "Iris" or "Fenn" end
-function UnitGUID(u) return u=="player" and "A" or "B" end
+function UnitName(u) return u=="player" and "Iris" or u=="party1" and "Fenn" or u end
+function UnitGUID(u) return u=="player" and "A" or u=="party1" and "B" or u end
 function UnitLevel() return 40 end
-function CanInspect() return range end
+function CanInspect(u) return u=="party1" and range end
 local itemID,loaded=951,true
 function GetInventoryItemID(u,s) if s==1 then return itemID end end
 function GetInventoryItemLink(u,s)

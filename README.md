@@ -114,7 +114,10 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   account, ignoring the current search. Right-click a name to set or clear
   either flag. A split icon means both apply. Manual changes do not alter
   the evidence on a particular roll.
-* **Need warnings** — red roll warnings default on. Optional amber warnings
+* **Need warnings** — automatic flags require at least four players,
+  including you, inside a dungeon or raid. Other rolls still appear in
+  your ledger, and manual reports work everywhere.
+  Red roll warnings default on. Optional amber warnings
   show three consecutive Needs or more than half the group-roll drops in
   one visit. The percentage rule needs at least six recorded choices from
   that player in that visit. Exactly half never qualifies.

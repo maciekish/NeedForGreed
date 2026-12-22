@@ -4,7 +4,7 @@ function UnitName(u) if u=="player" then return "Iris" end return "Rex","Forever
 function UnitGUID(u) return u=="player" and "Player-01" or id end
 function IsInGroup() return true end
 function IsInInstance() return true,"party" end
-function GetNumGroupMembers() return 2 end
+function GetNumGroupMembers() return 4 end
 local sent,cb={}
 sim.share={subscribe=function(_,_,fn) cb=fn;return true end,send=function(_,_,route,msg)
     sent[#sent+1]={at=sim.clock,body=msg}
@@ -15,7 +15,7 @@ local function say(message,author,guid,channel)
     sim.fire(channel or "CHAT_MSG_PARTY",message,author or who,nil,nil,nil,nil,nil,nil,nil,nil,nil,guid or id)
 end
 local function add(at)
-    local d={link="|Hitem:100|h[Chest]|h",at=at,visit=sim.G.currentVisit,owner=UnitGUID("player"),
+    local d={autoEligible=true,link="|Hitem:100|h[Chest]|h",at=at,visit=sim.G.currentVisit,owner=UnitGUID("player"),
         place=sim.zone,players={[who]={guid=id,choice="Need",restricted=true}}}
     NeedForGreedDB[#NeedForGreedDB+1]=d
     sim.G.checkNeed(d,who,d.players[who])

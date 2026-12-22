@@ -110,6 +110,7 @@ function scene(theme,view,zoom)
     NeedForGreedVisits = {visit("Shadowfang Keep",176400,2663),visit("Blackfathom Deeps",88000,3331),
         visit("The Drowned City",7000,2829),visit("The Deadmines",2100)}
     for i,d in ipairs(drops) do
+        d.autoEligible=true
         d.visit=i<=2 and 1 or i<=4 and 2 or i<=6 and 3 or 4
         local v=NeedForGreedVisits[d.visit]
         d.place,d.at=v.place,v.started+((i-1)%3+1)*300+(i>9 and 900 or 0)

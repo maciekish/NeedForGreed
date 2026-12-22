@@ -135,6 +135,7 @@ local function stop(d)
     watches[d],d.check=nil,nil
 end
 local function finished(d)
+    if not d.autoEligible or not G.autoContext() then return true end
     local v=d.visit and NeedForGreedVisits[d.visit]
     local visit=NeedForGreedPrefs and NeedForGreedPrefs.dungeon
     return v and (v.completed or v.finalKill or not visit or visit.visit~=d.visit)
@@ -143,7 +144,7 @@ local function trim(group)
     local present={}
     for _,m in pairs(group) do present[m.guid]=true end
     for d in pairs(watches) do
-        if not present[d.check.guid] or GetNumGroupMembers()==0 or finished(d) then d.checkEnded=true; stop(d) end
+        if not present[d.check.guid] or finished(d) then d.checkEnded=true; stop(d) end
     end
 end
 function G.endChecks()
@@ -222,7 +223,7 @@ local function watch(d)
         live[d]=group
     end
     if group then refresh(d,group) end
-    restrictions(d)
+    if d.autoEligible then restrictions(d) end
     if d.winner or d.allPassed then
         live[d]=nil
         if group then d.frozen=true end

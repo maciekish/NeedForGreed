@@ -42,7 +42,7 @@ NeedForGreedMarks[who]={ninja=old,ninjaOrigin=origin,ninjaGroups={[origin]=old},
 NeedForGreedPeers[who]={needy=-old,needyGroups={[origin]=-old},ninja=cutoff,ninjaGroups={[origin]=cutoff}}
 NeedForGreedVisits[2]={started=old-20,place=sim.zone,owner="Player-01",completed=old}
 for i=1,3 do
-    NeedForGreedDB[i]={at=old-3+i,visit=2,owner="Player-01",place=sim.zone,
+    NeedForGreedDB[i]={autoEligible=true,at=old-3+i,visit=2,owner="Player-01",place=sim.zone,
         link="|Hitem:120|h[Plate]|h",players={["Old-Forever"]={choice="Need",restricted=true}}}
 end
 login()
@@ -139,7 +139,7 @@ NeedForGreedMarks,NeedForGreedPeers,NeedForGreedRelay={},{},{}
 local function run(id,name,finished)
     NeedForGreedVisits[id]={started=sim.clock-6000,place=sim.zone,owner="Player-01",completed=finished}
     for i=1,2 do
-        NeedForGreedDB[#NeedForGreedDB+1]={at=sim.clock-5000+i,visit=id,owner="Player-01",place=sim.zone,
+        NeedForGreedDB[#NeedForGreedDB+1]={autoEligible=true,at=sim.clock-5000+i,visit=id,owner="Player-01",place=sim.zone,
             link="|Hitem:120|h[Plate]|h",players={[name]={choice="Need",restricted=true}}}
     end
     return NeedForGreedDB[#NeedForGreedDB]

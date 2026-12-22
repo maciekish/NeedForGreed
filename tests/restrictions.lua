@@ -1,4 +1,5 @@
 local sim=dofile("tests/client.lua")
+function GetNumGroupMembers() return 4 end
 local function test(class,category,sub,flag,kind)
     local i=#NeedForGreedDB+1
     function C_Item.GetItemInfoInstant() return i,"","","INVTYPE_CHEST",1,category,sub end

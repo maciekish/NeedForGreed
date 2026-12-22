@@ -112,7 +112,7 @@ print("PASS dungeon drill-down, class, badge, full hover, item hover and back")
 book:Hide()
 local mark="|TInterface\\AddOns\\NeedForGreed\\Warning:"
 local suspect={choice="Need",class="PRIEST",restricted=true,role="HEALER"}
-local flagged={place=sim.zone,at=sim.clock,link="|Hitem:103|h[Plate]|h",restricted=true,
+local flagged={autoEligible=true,place=sim.zone,at=sim.clock,link="|Hitem:103|h[Plate]|h",restricted=true,
     players={[other]=suspect,["Pip-Forever"]={choice="Need",class="WARRIOR"}}}
 add(flagged)
 local function inspectWinner(expected)

@@ -11,7 +11,7 @@ function StopSound(id) stopped[#stopped+1]=id end
 local sim=dofile("tests/client.lua")
 local past="Sol-Other"
 local function add(visit,choice)
-    local d={link="|Hitem:123|h[Gem]|h",place="Castle",owner="AnotherCharacter",at=sim.clock-9999999+visit,
+    local d={autoEligible=true,link="|Hitem:123|h[Gem]|h",place="Castle",owner="AnotherCharacter",at=sim.clock-9999999+visit,
         visit=visit,players={[past]={guid="S",choice=choice}}}
     table.insert(NeedForGreedDB,d)
     NeedForGreedVisits[visit]={started=d.at-1,place=d.place,owner=d.owner}

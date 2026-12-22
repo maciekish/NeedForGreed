@@ -1,4 +1,6 @@
 local group={["Fenn-Forever"]={guid="M",class="HUNTER"},["Iris-Forever"]={guid="Player-01",class="HUNTER"}}
+group["Pip-Forever"]={guid="P",class="PRIEST"}
+group["Ash-Forever"]={guid="A",class="MAGE"}
 local sim=dofile("tests/group.lua")(group)
 local link="|cnIQ3:|Hitem:910::::::12:81|h[Azure Cap]|h|r"
 local other="|Hitem:911|h[Gem]|h"
@@ -63,6 +65,15 @@ late.players[late.winner]={choice="Need",class="HUNTER"}
 late.unequipped=sim.clock
 sim.G.watchRoll(late)
 assert(not late.unequipped and late.check.guid=="Player-01")
+local shrinking=result(0)
+assert(shrinking.check)
+group["Pip-Forever"]=nil
+sim.clock=sim.clock+45
+inspect("M",{[1]=wearing})
+assert(not shrinking.check and not shrinking.unequipped,"late inspect flagged a trio")
+assert(not result(0).check,"started monitoring for a trio")
+group["Pip-Forever"]={guid="P",class="PRIEST"}
+sim.fire("GROUP_ROSTER_UPDATE")
 local last=result(0)
 assert(last.check)
 sim.fire("LFG_COMPLETION_REWARD")

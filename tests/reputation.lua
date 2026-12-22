@@ -4,7 +4,7 @@ local name="James-Other"
 local function drop(run,choice,red)
     local v=NeedForGreedVisits[run] or {owner="alt",started=sim.clock-1000,completed=sim.clock,place=sim.zone}
     NeedForGreedVisits[run]=v
-    local d={at=v.started+#db,visit=run,players={[name]={choice=choice,restricted=red,guid="J"}},winner=name,owner="alt",place=v.place}
+    local d={autoEligible=true,at=v.started+#db,visit=run,players={[name]={choice=choice,restricted=red,guid="J"}},winner=name,owner="alt",place=v.place}
     db[#db+1]=d
     return d
 end

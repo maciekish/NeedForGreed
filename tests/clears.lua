@@ -112,7 +112,7 @@ for i=1,6 do
     for _,full in ipairs(examples) do
         players[full.."-Forever"]={choice="Need",restricted=i<=3}
     end
-    last={at=sim.clock-800+i,visit=visit,place=sim.zone,owner="alt",players=players,
+    last={autoEligible=true,at=sim.clock-800+i,visit=visit,place=sim.zone,owner="alt",players=players,
         winner=examples[i].."-Forever",unequipped=sim.clock-600}
     NeedForGreedDB[#NeedForGreedDB+1]=last
 end

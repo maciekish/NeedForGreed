@@ -2,7 +2,7 @@ local sim=dofile("tests/client.lua")
 local me,other="Iris-Forever","Iris-Other"
 local db=NeedForGreedDB
 local function add(t,choice)
-    local d={at=sim.clock+t,place=sim.zone,visit=sim.G.currentVisit,owner=UnitGUID("player"),
+    local d={autoEligible=true,at=sim.clock+t,place=sim.zone,visit=sim.G.currentVisit,owner=UnitGUID("player"),
         link="|Hitem:204|h[Gloves]|h",players={[other]={choice=choice,class="MAGE"}}}
     db[#db+1]=d
     return d
@@ -67,6 +67,8 @@ assert(tip(latest()):find("Warning:0|t Iris%-Other"))
 setting("needWarnings"):Click()
 icon(latest(),"Frequent")
 assert(not tip(latest()):find("Warning:") and not tip(latest()):find("Class cannot"))
+-- Earlier results are complete, not open rolls interrupted by a reload.
+for _,d in ipairs(db) do d.closedAt=d.at end
 sim.load()
 SlashCmdList.NEEDFORGREED("settings")
 assert(not setting("needWarnings").data.on and setting("frequentNeeds").data.on)

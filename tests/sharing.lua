@@ -23,10 +23,10 @@ local bus={
         return result==0,result
     end
 }
-local d={owner=UnitGUID("player"),at=sim.clock-1000,place=sim.zone,visit=2,
+local d={autoEligible=true,owner=UnitGUID("player"),at=sim.clock-1000,place=sim.zone,visit=2,
     link="|Hitem:120|h[Plate]|h",players={[class]={class="MAGE",choice="Need",restricted=true}},winner=class,restricted=true}
 NeedForGreedDB[1]=d
-NeedForGreedDB[2]={owner=d.owner,place=d.place,visit=2,at=d.at-1,link=d.link,winner=class,
+NeedForGreedDB[2]={autoEligible=true,owner=d.owner,place=d.place,visit=2,at=d.at-1,link=d.link,winner=class,
     players={[class]={choice="Need",restricted=true}}}
 NeedForGreedVisits[2]={started=d.at,place=d.place,owner=d.owner,completed=d.at+1}
 sim.share=bus
