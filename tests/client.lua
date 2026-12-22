@@ -3,6 +3,7 @@ local wow = dofile(root.."/tests/wow.lua")
 local F = getmetatable(UIParent).__index
 local sim = {wow=wow, clock=1797794000, drops={}, links={}, zone="The Deadmines", secret={}}
 local listeners, timers, slow
+function F:IsMouseOver() return false end
 function F:GetScrollChild() return self.child end
 function F:GetChildren()
     local list = {}

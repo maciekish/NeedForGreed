@@ -75,7 +75,8 @@ per session in Settings. Older SwicUI builds still support the basic journal.
   starts a new visit on re-entry. On older SwicUI builds, the
   countdown temporarily replaces the count with seconds remaining out of 60.
 * Use the gear, right-click the minimap die or type **/nfg settings** for
-  preferences. Escape clears a focused search without closing either window.
+  preferences. Escape clears a focused search first. Otherwise it closes
+  the journal or settings without closing the compact loot tracker.
 
 ## Inside the journal
 

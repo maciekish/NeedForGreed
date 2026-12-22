@@ -17,7 +17,7 @@ local me, favorites, bookArt
 local visit
 local view, page, person, selected, editing = "Ledger", 1
 local stack, results, today, mine, reverse = {}
-local bar, search, prompt, clear, help, back, manage, picker, filter, hint, shared
+local toolbar, bar, search, prompt, clear, help, back, manage, picker, filter, hint, shared
 local sidebar, footer, count, nextPage, prevPage
 local draw, open, selectView, refreshing
 local wheel
@@ -413,8 +413,12 @@ local function undress(host)
         host.styledValues[label] = nil
     end
     -- Render hides the pooled rows (and their tooltip) before reuse.
-    local row = GameTooltip:IsShown() and GameTooltip:GetOwner()
-    if row and row.normalEnter and row.data then return row,row.data.drop end
+    local owner = GameTooltip:IsShown() and GameTooltip:GetOwner()
+    local row = owner and (owner.journalRow or owner)
+    if row and row.menuHost==host and row.data then
+        local data=row.data
+        return owner,data.drop or data.player or data.visit and data.visit.id
+    end
 end
 
 -- Crop the transparent padding below Blizzard's buttons so each count
@@ -570,7 +574,12 @@ local function bindButton(b,press,handler)
     end
 end
 
-local function dressRows(panel,snapshot,hovered,drop)
+local function journalWheel(control)
+    control:EnableMouseWheel(true)
+    control:SetScript("OnMouseWheel",wheel)
+end
+
+local function dressRows(panel,snapshot,hovered,identity)
     -- Preserve WoW's colors. Bright links, gold and class names need a
     -- thin dark edge on light backgrounds, not a different shade.
     local bg = panel.theme.colors.night
@@ -578,12 +587,17 @@ local function dressRows(panel,snapshot,hovered,drop)
     for _,r in ipairs(snapshot and {snapshot} or {panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
+            if not r.menuHost and not snapshot and panel~=tracker then
+                journalWheel(r)
+                if r.iconButton then journalWheel(r.iconButton) end
+            end
             r.menuHost=panel
             local press=not not (data.visit or data.player or data.participant or data.candidate or data.drop)
             bindButton(r,press,rowClick)
             local icon=r.iconButton
             if icon then
                 if not icon.originalClick then
+                    icon.journalRow=r
                     icon.originalClick=icon:GetScript("OnClick")
                     icon.normalEnter=icon:GetScript("OnEnter")
                 end
@@ -653,7 +667,6 @@ local function dressRows(panel,snapshot,hovered,drop)
                     r.normalEnter = r:GetScript("OnEnter")
                     r:SetScript("OnEnter",rollTooltip)
                 end
-                if r==hovered and drop==data.drop and r:IsMouseOver() then rollTooltip(r) end
                 red,green,blue = itemColor(data.drop.link)
             elseif data.winnerName and data.winnerName~=c.white then
                 red,green,blue = unpack(data.winnerName)
@@ -683,6 +696,11 @@ local function dressRows(panel,snapshot,hovered,drop)
                 end
             end
             warning(r,data)
+            if identity and (hovered==r or hovered==icon) and hovered:IsVisible()
+                and identity==(data.drop or data.player or data.visit and data.visit.id)
+                and hovered:IsMouseOver() then
+                hovered:GetScript("OnEnter")(hovered)
+            end
         end
     end
 end
@@ -821,10 +839,10 @@ local function trackerControls()
         end
         local start = self:Layout(1,true)
         self:LayoutSearch(start,false)
-        local hovered,drop = undress(self)
+        local hovered,identity = undress(self)
         self:Render({{key="Recent",rows=rows}}, {start=start, compact=true, flat=true, wholeRows=true,
             empty=L("Your first group roll will appear here.")})
-        dressRows(self,nil,hovered,drop)
+        dressRows(self,nil,hovered,identity)
         local extra = self.viewport:GetHeight()-3*m.rowHeight
         if extra>0 then
             self.viewport:SetHeight(3*m.rowHeight)
@@ -870,7 +888,8 @@ end
 
 local function setQuery(text)
     refreshing = true
-    search:SetText(text)
+    search.journalQuery=text
+    if search:GetText()~=text then search:SetText(text) end
     panel:ResetSearch()
     refreshing = false
 end
@@ -978,13 +997,65 @@ local function option(button)
     draw()
 end
 
+-- The search field (including its Shared switch), favorites and Back
+-- share one clipped slot. Never leave hidden buttons over the new page.
+local function finishToolbar()
+    toolbar:SetScript("OnUpdate",nil)
+    if toolbar.outgoing then
+        toolbar.outgoing:Hide()
+        for _,control in ipairs(toolbar.outgoing.controls) do control:EnableMouse(true) end
+        toolbar.outgoing=nil
+    end
+    if toolbar.current then toolbar.current:SetPoint("TOPLEFT",0,0) end
+end
+
+local function slideToolbar(self,elapsed)
+    self.age=math.min(1,self.age+elapsed/.2)
+    local remaining=(1-self.age)^3
+    local height=self.current==back and self:GetHeight() or -self:GetHeight()
+    self.outgoing:SetPoint("TOPLEFT",0,height*(1-remaining))
+    self.current:SetPoint("TOPLEFT",0,-height*remaining)
+    if self.age==1 then finishToolbar() end
+end
+
+local function toolbarMotion()
+    if UI.pageMotion then return panel.viewport:GetScript("OnUpdate") end
+    -- Older SwicUI builds have no page animation to follow.
+    if not (C_CVar and C_CVar.GetCVarBool) then return true end
+    local ok,reduced=pcall(C_CVar.GetCVarBool,"reducedMotion")
+    return not (ok and reduced)
+end
+
+local function showToolbar(target)
+    if target==toolbar.current then return end
+    finishToolbar()
+    local previous=toolbar.current
+    toolbar.current=target
+    toolbar:SetShown(target~=nil)
+    if target then target:Show() end
+    if not previous then return end
+    if target and (previous==back or target==back) and panel:IsVisible()
+        and toolbarMotion() then
+        toolbar.age,toolbar.outgoing=0,previous
+        for _,control in ipairs(previous.controls) do control:EnableMouse(false) end
+        slideToolbar(toolbar,0)
+        toolbar:SetScript("OnUpdate",slideToolbar)
+    else
+        previous:Hide()
+    end
+end
+
 local function controls()
     local u, m = panel.ui, panel.theme.metrics
     local body, W, top = panel.body, m.width, m.settingsHeader+m.progress
     wheel = panel:GetScript("OnMouseWheel")
+    journalWheel(panel.viewport)
     measure = body:CreateFontString(nil,"OVERLAY","GameFontNormal")
     measure:Hide()
-    bar = u.place(CreateFrame("Frame",nil,body),0,top,W,44)
+    toolbar = u.place(CreateFrame("Frame",nil,body),0,top,W,44)
+    toolbar:SetClipsChildren(true)
+    toolbar:Hide()
+    bar = u.place(CreateFrame("Frame",nil,toolbar),0,0,W,44)
     search = u.input(bar,14,W-62,false)
     search:SetMaxLetters(128)
     shared=u.button(search,W-166,0,104,30,option)
@@ -1002,32 +1073,38 @@ local function controls()
     u.symbol(clear,"X",6,5,20,20,"clear",c.dim)
     help = u.button(bar,W-44,8,30,30)
     u.symbol(help,"I",3,3,24,24,"status",c.gold)
-    search:SetScript("OnTextChanged",function()
-        if refreshing or not panel:IsShown() then return end
+    -- SetText and edit-box layout changes can notify on a later frame.
+    -- Only a changed query should throw away the page and scroll offset.
+    local function queryChanged(self)
+        local query=self:GetText()
+        if self.journalQuery==query then return end
+        self.journalQuery=query
+        if refreshing or not panel:IsShown() or not self:IsVisible() then return end
         page = 1
         panel:ResetScroll()
         draw()
-    end)
+    end
+    search.journalQuery=""
+    search:SetScript("OnTextChanged",queryChanged)
     search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
     search:SetScript("OnEscapePressed",function(self) self:ClearFocus(); self:SetText("") end)
-    manage = u.button(body,0,top,W,44,togglePicker)
+    manage = u.button(toolbar,0,0,W,44,togglePicker)
     manage.caption = u.label(manage,0,0,W,44,"tab",c.gold,"CENTER")
-    picker = u.place(CreateFrame("Frame",nil,body),0,top,W,44)
+    picker = u.place(CreateFrame("Frame",nil,toolbar),0,0,W,44)
     filter = u.input(picker,14,W-96,false)
     filter:SetMaxLetters(64)
     hint = u.label(filter,9,0,W-114,30,"input",c.dim,"LEFT","Find player or realm…")
-    filter:SetScript("OnTextChanged",function()
-        if not editing then return end
-        page = 1
-        panel:ResetScroll()
-        draw()
-    end)
+    filter.journalQuery=""
+    filter:SetScript("OnTextChanged",queryChanged)
     filter:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
     filter:SetScript("OnEscapePressed",togglePicker)
     local done = u.button(picker,W-78,8,68,30,togglePicker)
     picker.done = u.label(done,0,0,68,30,"tab",c.gold,"CENTER")
-    back = u.button(body,0,top,W,44,goBack)
+    back = u.button(toolbar,0,0,W,44,goBack)
     back.caption = u.label(back,16,0,W-32,44,"tab",c.gold)
+    bar.controls, picker.controls = {search,shared,clear,help}, {filter,done}
+    back.controls, manage.controls = {back}, {manage}
+    for _,control in ipairs({bar,back,picker,manage}) do control:Hide() end
     footer = u.place(CreateFrame("Frame",nil,body),0,m.settingsHeight-m.footerHeight,W,m.footerHeight)
     u.fill(footer,0,0,W,1,c.edge)
     prevPage = u.button(footer,0,0,102,38,changePage)
@@ -1051,6 +1128,7 @@ local function controls()
             line=u.fill(sidebar,16,y+22,160,3,i==3 and c.gold or c.mint,"ARTWORK"),button=b}
     end
     panel:HookScript("OnHide",function()
+        showToolbar(nil)
         reset()
         setQuery("")
         stack, results, selected, person, editing = {}, nil, nil, nil, false
@@ -1129,32 +1207,39 @@ draw = function(scroll)
     local query = editing and filter:GetText() or search:GetText()
     local rows, total, pages, index = {}, 0, 1
     local players=mode=="Players"
-    local reserve=players and 104 or 0
-    shared:SetShown(players)
-    shared.check:SetShown(NeedForGreedPrefs.enabled.showShared)
-    shared.caption:SetText(L("Shared"))
-    shared.tip=L("Show reports from other players. Does not change sharing or alerts.")
-    search:SetTextInsets(9,32+reserve,0,0)
-    clear:SetPoint("TOPLEFT",panel.theme.metrics.width-80-reserve,-8)
-    prompt:SetWidth(panel.theme.metrics.width-102-reserve)
-    prompt:SetText(L(players and "Find player or realm…" or visits and "Dungeon, date or character…" or "Item, player, dungeon, date or #ID…"))
-    help.title = L("Search the entire journal")
-    help.tip = table.concat({L("Combine words: Iris need lost"),L("Item name or #ID, player, dungeon, boss, date"),
-        L("Range: from:2026-12-01 to:2026-12-20"),L("Wins shows your character only. Players uses matching rolls.")},"\n")
-    if visits then help.tip = L("Dungeon, date or character…").."\n"..L("Range: from:2026-12-01 to:2026-12-20") end
+    if #stack==0 then
+        local reserve=players and 104 or 0
+        shared:SetShown(players)
+        shared.check:SetShown(NeedForGreedPrefs.enabled.showShared)
+        shared.caption:SetText(L("Shared"))
+        shared.tip=L("Show reports from other players. Does not change sharing or alerts.")
+        if search.reserve~=reserve then
+            search.reserve=reserve
+            search:SetTextInsets(9,32+reserve,0,0)
+            clear:SetPoint("TOPLEFT",panel.theme.metrics.width-80-reserve,-8)
+            prompt:SetWidth(panel.theme.metrics.width-102-reserve)
+        end
+        prompt:SetText(L(players and "Find player or realm…" or visits and "Dungeon, date or character…" or "Item, player, dungeon, date or #ID…"))
+        help.title = L("Search the entire journal")
+        help.tip = table.concat({L("Combine words: Iris need lost"),L("Item name or #ID, player, dungeon, boss, date"),
+            L("Range: from:2026-12-01 to:2026-12-20"),L("Wins shows your character only. Players uses matching rolls.")},"\n")
+        if visits then help.tip = L("Dungeon, date or character…").."\n"..L("Range: from:2026-12-01 to:2026-12-20") end
+        prompt:SetShown(query=="")
+        clear:SetShown(query~="")
+    elseif toolbar.current==bar and query=="" and stack[1].query~="" then
+        prompt:SetText(stack[1].query)
+        prompt:Show()
+    end
     hint:SetText(L("Find player or realm…"))
     picker.done:SetText(L("Done"))
     prevPage.caption:SetText(L("‹  Prev"))
     nextPage.caption:SetText(L("Next  ›"))
-    local hovered,drop = undress(panel)
+    local hovered,identity = undress(panel)
     panel:Restore()
     sidebar:SetShown(not settings)
     footer:SetShown(not settings)
-    bar:SetShown(not settings and not selected and not person and not lifetime and not editing and #stack==0)
-    manage:SetShown(lifetime)
-    picker:SetShown(editing)
-    back:SetShown(#stack>0)
     if settings then
+        showToolbar(nil)
         panel:ShowSection(view,L("Settings"))
         dressRows(panel)
         return
@@ -1191,8 +1276,6 @@ draw = function(scroll)
     summary(lifetime)
     manage.caption:SetText(L("Edit favorites").."  ·  "..#favorites.."/2")
     hint:SetShown(query=="")
-    prompt:SetShown(query=="")
-    clear:SetShown(query~="")
     if #stack>0 then back.caption:SetText(fit(L("‹  Back to %s",stack[#stack].label),410,"tab")) end
     local noun = (mode=="Players" or editing) and "player" or mode=="Wins" and "win" or "drop"
     local caption = L("%d "..noun..(total==1 and "" or "s"),total)
@@ -1212,7 +1295,8 @@ draw = function(scroll)
     if editing then empty = query=="" and L("No other players recorded yet.") or L("No matching players.") end
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
     panel:Render(groups,{start=top+44,flat=not lifetime,empty=empty,depth=#stack,scroll=scroll})
-    dressRows(panel,nil,hovered,drop)
+    showToolbar(#stack>0 and back or lifetime and manage or editing and picker or bar)
+    dressRows(panel,nil,hovered,identity)
 end
 
 local queued
@@ -1313,9 +1397,6 @@ function G.login(history,home)
     controls()
     trackerControls()
     tracker:UpdateCounter(false)
-    for i=#UISpecialFrames,1,-1 do
-        if UISpecialFrames[i]=="NeedForGreedSettingsPanel" then table.remove(UISpecialFrames,i) end
-    end
     SLASH_NEEDFORGREED1 = "/needforgreed"
     local used
     for key,value in pairs(_G) do

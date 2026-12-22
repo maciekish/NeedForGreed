@@ -181,6 +181,9 @@ function scene(theme,view,zoom)
             sim.wow.find(function(b) return b.data and b.data.key==key end):Click()
         end
         f.viewport:Fire("OnUpdate",.25)
+        for _,frame in ipairs({f.body:GetChildren()}) do
+            if frame.clip and frame:IsShown() then frame:Fire("OnUpdate",.25) end
+        end
     end
     return sim.wow.frames
 end
