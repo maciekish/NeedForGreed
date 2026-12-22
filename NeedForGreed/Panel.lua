@@ -535,10 +535,39 @@ local function warning(r,data)
 end
 
 local function rowClick(self,button)
-    if button~="RightButton" then return self.normalClick(self,button) end
     local data=self.data
+    if not data then return end
+    if button=="LeftButton" then return self.menuHost.options.click(data,self.groupKey) end
+    if button~="RightButton" then return end
     local name=data.participant or data.player or data.candidate or data.drop and data.winnerValue and data.drop.winner
-    if name then G.flagMenu(self,name,self.menuHost.ui.contextMenu) end
+    if name then G.flagMenu(self.menuHost,name,self.menuHost.ui.contextMenu) end
+end
+
+local function iconClick(self,button)
+    local row=self:GetParent()
+    local data=row.data
+    if data and (data.player or data.participant) then
+        if GameTooltip:GetOwner()==self then GameTooltip:Hide() end
+        rowClick(row,button)
+    elseif button=="LeftButton" or button=="RightButton" then
+        G.artworkClick(self,button)
+    end
+end
+
+-- Timer ticks and incoming reports recycle the list. Handle physical
+-- presses before the row can disappear; keep OnClick for Button:Click().
+-- Settings and other controls retain their normal release behavior.
+local function bindButton(b,press,handler)
+    if b.press==press then return end
+    b.press=press
+    b:SetScript("OnClick",handler)
+    if press then
+        b:RegisterForClicks()
+        b:SetScript("OnMouseDown",handler)
+    else
+        b:SetScript("OnMouseDown",nil)
+        b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    end
 end
 
 local function dressRows(panel,hovered,drop)
@@ -549,10 +578,17 @@ local function dressRows(panel,hovered,drop)
     for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
-            if not r.normalClick then
-                r.normalClick,r.menuHost=r:GetScript("OnClick"),panel
-                r:RegisterForClicks("LeftButtonUp","RightButtonUp")
-                r:SetScript("OnClick",rowClick)
+            r.menuHost=panel
+            local press=not not (data.visit or data.player or data.participant or data.drop)
+            bindButton(r,press,rowClick)
+            local icon=r.iconButton
+            if icon then
+                if not icon.originalClick then
+                    icon.originalClick=icon:GetScript("OnClick")
+                    icon.normalEnter=icon:GetScript("OnEnter")
+                end
+                bindButton(icon,press,iconClick)
+                icon:SetScript("OnEnter",data.drop and hoverItem or icon.normalEnter)
             end
             -- Compatibility for published SwicUI builds without textHeightIcon.
             if data.textHeightIcon and r.picture and not UI.textHeightIcon then
@@ -578,7 +614,6 @@ local function dressRows(panel,hovered,drop)
                 end
             end
             if data.player and r.iconButton then
-                if r.iconButton.normalEnter then r.iconButton:SetScript("OnEnter",r.iconButton.normalEnter) end
                 if data.shared then
                     local m=panel.theme.metrics
                     r.iconButton:SetSize(34,34)
@@ -619,12 +654,6 @@ local function dressRows(panel,hovered,drop)
                     r:SetScript("OnEnter",rollTooltip)
                 end
                 if r==hovered and drop==data.drop and r:IsMouseOver() then rollTooltip(r) end
-                if not r.iconButton.originalClick then
-                    r.iconButton.originalClick=r.iconButton:GetScript("OnClick")
-                    r.iconButton.normalEnter=r.iconButton:GetScript("OnEnter")
-                    r.iconButton:SetScript("OnClick",G.artworkClick)
-                end
-                r.iconButton:SetScript("OnEnter",hoverItem)
                 red,green,blue = itemColor(data.drop.link)
             elseif data.winnerName and data.winnerName~=c.white then
                 red,green,blue = unpack(data.winnerName)
