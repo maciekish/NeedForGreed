@@ -1,6 +1,17 @@
 local G={}
 assert(loadfile("NeedForGreed/Roster.lua"))("NeedForGreed",G)
 assert(loadfile("NeedForGreed/Weights.lua"))("NeedForGreed",G)
+-- Keep both inspection and scoring wired to every Forever equipment
+-- location, even on CI runners without the optional BiS item database.
+for loc,expected in pairs({
+    HEAD="1",NECK="2",SHOULDER="3",CHEST="5",ROBE="5",WAIST="6",LEGS="7",FEET="8",
+    WRIST="9",HAND="10",FINGER="11,12",TRINKET="13,14",CLOAK="15",WEAPON="16,17",
+    WEAPONMAINHAND="16",WEAPONOFFHAND="17",SHIELD="17",HOLDABLE="17",["2HWEAPON"]="16",
+    RANGED="18",RANGEDRIGHT="18",THROWN="18",RELIC="18",
+}) do
+    C_Item={GetItemInfoInstant=function() return nil,nil,nil,"INVTYPE_"..loc end}
+    assert(table.concat(assert(G.possibleSlots("drop"),loc),",")==expected,loc)
+end
 ITEM_CLASSES_ALLOWED="Classes: %s"
 ITEM_UNIQUE_EQUIPPABLE="Unique-Equipped"
 ITEM_UNIQUE="Unique"

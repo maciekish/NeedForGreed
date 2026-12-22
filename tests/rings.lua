@@ -108,6 +108,17 @@ category=false
 tank.gear[11]=link
 assert(not G.estimate(link,tank,false),"cannot wear a second Unique")
 tank.gear[11]="item:6414"
+-- Non-Unique copy in slot 11 can displace the unrelated Unique ring
+-- in slot 12. A metadata-only change cannot turn it into a new variant.
+assert(G.estimate(tank.gear[11],tank,false),"missed a legal peer second copy")
+local copy="|Hitem:6414::::::::37:1485::1:1:12718::::::|h[Same Ring]|h"
+tank.gear[11]=copy
+local enchanted="|Hitem:6414:88:::::::40:1485::1:1:12718::::::|h[Same Ring]|h"
+assert(not G.estimate(enchanted,tank,false,true),"rebuilt from the same ring")
+local different="|Hitem:6414::::::::37:1485::1:1:12719::::::|h[Other Ring]|h"
+tank.gear[12]="item:9588"
+stats[9588]={STAMINA=10}
+assert(G.estimate(different,tank,false,true)==0,"distinct bonus was forced to the other slot")
 local orig=ForeverLevelingBiS_API.GetGain
 ForeverLevelingBiS_API.GetGain=function() return nil,true end
 local value,loading=G.estimate(link,hunter,true)

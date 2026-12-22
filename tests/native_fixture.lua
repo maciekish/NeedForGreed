@@ -3,7 +3,7 @@
 -- item data, comparison API and tooltip verdict in an isolated Lua process.
 local root=assert(os.getenv("FOREVER_BIS_DIR"),"Set FOREVER_BIS_DIR to the addon folder").."/"
 local ns, main, nfg = {}, "ForeverLevelingBiS", {}
-local class=...
+local class,build=...
 -- Synthetic characters: class ID, level, talent tree, BiS spec and setup,
 -- race, then waist, gloves, rings, main hand, off hand, ranged.
 local profiles={
@@ -18,7 +18,18 @@ local profiles={
     WARLOCK={9,41,2,"demonology","twohand","Scourge",5,6418,4040,6750,15467,7713,false,5214},
 }
 local classID,level,tree,spec,setup,race,raceID,waist,hands,left,right,mainHand,off,ranged=unpack(profiles[class])
-local gear={[6]=waist,[10]=hands,[11]=left,[12]=right,[16]=mainHand,[17]=off or nil,[18]=ranged}
+-- Shared low-level cloth and jewelry let every class replace each piece.
+-- Warriors and rogues value no mana regeneration, so wear the spyglass.
+local gear={
+    [1]=4041,[2]=5754,[3]=4729,[5]=7111,[6]=waist,[7]=4037,[8]=6394,[9]=2032,[10]=hands,
+    [11]=left,[12]=right,[13]=(class=="WARRIOR" or class=="ROGUE") and 273298 or 273643,
+    [14]=274152,[15]=3018,[16]=mainHand,[17]=off or nil,[18]=ranged,
+}
+if build then
+    level,tree=build.level or level,build.tree or tree
+    spec,setup=build.spec or spec,build.setup or setup
+    for slot,itemID in pairs(build.gear or {}) do gear[slot]=itemID or nil end
+end
 local frames = {}
 function CreateFrame()
     local f = {}
@@ -38,7 +49,10 @@ function UnitFactionGroup() return "Horde" end
 function GetTime() return 123456 end
 function GetLocale() return "enUS" end
 function GetInventoryItemID(_,slot) return gear[slot] end
-function GetInventoryItemLink(_,slot) if gear[slot] then return ns.ItemLink(gear[slot]) end end
+function GetInventoryItemLink(_,slot)
+    if build and build.links and build.links[slot] then return build.links[slot] end
+    if gear[slot] then return ns.ItemLink(gear[slot]) end
+end
 function wipe(t) for k in pairs(t) do t[k]=nil end;return t end
 function issecretvalue() return false end
 function geterrorhandler() return error end
@@ -48,9 +62,13 @@ date=os.date
 DEFAULT_CHAT_FRAME={AddMessage=function() end}
 local function id(link) return type(link)=="number" and link or tonumber(link:match("item:(%d+)")) end
 local locs={
-    [6]="INVTYPE_WAIST",[10]="INVTYPE_HAND",[11]="INVTYPE_FINGER",[13]="INVTYPE_WEAPON",
-    [14]="INVTYPE_SHIELD",[15]="INVTYPE_RANGED",[17]="INVTYPE_2HWEAPON",[21]="INVTYPE_WEAPONMAINHAND",
+    [1]="INVTYPE_HEAD",[2]="INVTYPE_NECK",[3]="INVTYPE_SHOULDER",[5]="INVTYPE_CHEST",
+    [6]="INVTYPE_WAIST",[7]="INVTYPE_LEGS",[8]="INVTYPE_FEET",[9]="INVTYPE_WRIST",
+    [10]="INVTYPE_HAND",[11]="INVTYPE_FINGER",[12]="INVTYPE_TRINKET",[13]="INVTYPE_WEAPON",
+    [14]="INVTYPE_SHIELD",[15]="INVTYPE_RANGED",[16]="INVTYPE_CLOAK",
+    [17]="INVTYPE_2HWEAPON",[20]="INVTYPE_ROBE",[21]="INVTYPE_WEAPONMAINHAND",
     [22]="INVTYPE_WEAPONOFFHAND",[23]="INVTYPE_HOLDABLE",[25]="INVTYPE_THROWN",[26]="INVTYPE_RANGEDRIGHT",
+    [28]="INVTYPE_RELIC",
 }
 C_Item={}
 function C_Item.GetItemInfo(link)
@@ -74,6 +92,7 @@ local stats={
     manargn="MANA_REGENERATION",healthrgn="HEALTH_REGEN",critPct="CRIT_RATING",hitPct="HIT_RATING",
     blockPct="BLOCK_RATING",dodgePct="DODGE_RATING",expPct="EXPERTISE_RATING",
 }
+local resistance={firres=2,natres=3,frores=4,shares=5,arcres=6}
 local rating={critPct=14,hitPct=10,blockPct=5,dodgePct=12,expPct=10}
 function C_Item.GetItemStats(link)
     local it=ns.Items[id(link)]
@@ -82,20 +101,39 @@ function C_Item.GetItemStats(link)
     if it.slot~=14 and it.stats then result.ITEM_MOD_BLOCK_VALUE_SHORT=it.stats.block end
     for k,v in pairs(it.stats or {}) do
         if k=="armor" or k=="armorbonus" then result.RESISTANCE0_NAME=(result.RESISTANCE0_NAME or 0)+v end
+        if resistance[k] then result["RESISTANCE"..resistance[k].."_NAME"]=v end
         if stats[k] then result["ITEM_MOD_"..stats[k].."_SHORT"]=v*(rating[k] or 1) end
     end
     return result
 end
-function C_Item.GetItemSpell() end
+-- These trinkets have an activated effect as well as static resistance.
+local active={[2802]=true,[3456]=true,[5079]=true}
+function C_Item.GetItemSpell(link)
+    if active[id(link)] then return "Trinket use" end
+end
 Enum={TooltipDataLineType={UsageRequirement=43},TooltipDataUsageRequirementType={Skill=4}}
 ITEM_UNIQUE,ITEM_UNIQUE_EQUIPPABLE="Unique","Unique-Equipped"
 ITEM_SPELL_TRIGGER_ONPROC,ITEM_SPELL_TRIGGER_ONEQUIP,ITEM_SPELL_TRIGGER_ONUSE="Chance on hit:","Equip:","Use:"
+LOCALIZED_CLASS_NAMES_MALE={}
 C_TooltipInfo={GetHyperlink=function(link)
     local it=ns.Items[id(link)]
     local s,w,lines=it.stats or {},it.weapon,{}
     local function add(text,right) lines[#lines+1]={leftText=text,rightText=right} end
     add(it.name)
     if it.unique then add(ITEM_UNIQUE) end
+    if it.limit then add(ITEM_UNIQUE_EQUIPPABLE..": "..it.limit.." (1)") end
+    if active[id(link)] then add("Use: Trinket effect.")
+    elseif it.slot==12 and (ns.ItemEffects[id(link)] or ns.ModelEffects[id(link)]) then
+        add("Equip: Special effect.")
+    end
+    if it.classMask then
+        local names={}
+        for _,c in ipairs(ns.Classes) do
+            LOCALIZED_CLASS_NAMES_MALE[c.file]=c.name
+            if bit.band(it.classMask,2^(c.id-1))~=0 then names[#names+1]=c.name end
+        end
+        add("Classes: "..table.concat(names,", "))
+    end
     if it.reqSkill then
         add("Requires skill "..it.reqSkill)
         lines[#lines].type,lines[#lines].requirementType=43,4

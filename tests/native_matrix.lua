@@ -4,6 +4,7 @@
 local fixture=assert(loadfile("tests/native_fixture.lua"))
 local club="|cnIQ2:|Hitem:15226::::::::37:1485::1:1:12720::::::|h[Giant Club of the Owl]|h|r"
 local metrics={self={},peer={}}
+local expectedSlots,covered={},{}
 local failures,checks,total=0,0,0
 local function sign(n) return n==0 and 0 or n<0 and -1 or 1 end
 local function compare(who,label,want,got,reason,required)
@@ -16,23 +17,31 @@ local function compare(who,label,want,got,reason,required)
     local counts=metrics[who]
     counts[outcome]=(counts[outcome] or 0)+1
     if required then checks=checks+1 end
-    if outcome=="match" or outcome=="unavailable" then return end
+    if outcome=="match" then return true end
+    if outcome=="unavailable" then return end
     -- Peers have less input. Missing estimates are allowed outside required
     -- cases, but not reversed verdicts or invented comparisons.
-    local fail=required or outcome=="wrongSign" or outcome=="unexpected" or (who=="self" and got~=nil)
+    local fail=required or outcome=="wrongSign" or outcome=="unexpected" or who=="self"
     if fail then failures=failures+1 end
     if fail or arg[1]=="--details" then
         print(label,who,outcome,"BiS:",want or "-", "NFG:",got or reason or "-")
     end
 end
 
-for _,class in ipairs({"HUNTER","DRUID","SHAMAN","PALADIN","MAGE","WARRIOR","ROGUE","PRIEST","WARLOCK"}) do
-    local ns,cache,nfg,api,slots=fixture(class)
-    local equipped,ids={}, {15226}
+local function sample(class,trinkets)
+    local ns,cache,nfg,api,slots=fixture(class,trinkets and {level=60})
+    local equipped,ids={},trinkets and {} or {15226}
     for _,link in pairs(cache.gear) do equipped[tonumber(link:match("item:(%d+)"))]=true end
     for id,it in pairs(ns.Items) do
         local ilvl=it.itemLevel or 0
-        if slots[it.slot] and not equipped[id] and ilvl>=30 and ilvl<=43 and (it.quality or 0)>=2
+        -- Derive the coverage obligation from BiS, not the fixture's map:
+        -- filtering unknown locations here silently skipped all trinkets.
+        if it.slot and not expectedSlots[it.slot] then
+            expectedSlots[it.slot]=assert(slots[it.slot],"Unmapped inventory type "..it.slot)
+        end
+        if trinkets then
+            if it.slot==12 then ids[#ids+1]=id end
+        elseif it.slot and not equipped[id] and ilvl>=30 and ilvl<=43 and (it.quality or 0)>=2
             and not (it.rand or it.classMask or it.raceMask or it.set or it.setId)
             and (it.stats or it.weapon) and it.reqLevel then
             ids[#ids+1]=id
@@ -41,16 +50,17 @@ for _,class in ipairs({"HUNTER","DRUID","SHAMAN","PALADIN","MAGE","WARRIOR","ROG
     table.sort(ids)
     -- Explicit positive and negative controls: mace proficiency, leather
     -- proficiency and minimum level (35 on the Shaman, 37+ on the others).
-    local cases={
+    local cases=trinkets and {} or {
         [15226]=class~="HUNTER" and class~="MAGE" and class~="WARLOCK" and class~="ROGUE",
         [274610]=class~="MAGE" and class~="PRIEST" and class~="WARLOCK" and cache.level>=37,
         [274614]=cache.level>=36,
+        [274615]=true, -- Heart of the Primeval, zero score over a positive baseline
     }
-    if class=="HUNTER" then
+    if not trinkets and class=="HUNTER" then
         -- Off-hand replacement, moving the current sword, bow and gun vs crossbow.
         cases[3850],cases[7714],cases[3037],cases[3041]=true,true,true,true
     end
-    if class=="PALADIN" then cases[867]=true end
+    if not trinkets and class=="PALADIN" then cases[867]=true end
     for _,id in ipairs(ids) do
         total=total+1
         local link=id==15226 and club or ns.ItemLink(id)
@@ -59,7 +69,7 @@ for _,class in ipairs({"HUNTER","DRUID","SHAMAN","PALADIN","MAGE","WARRIOR","ROG
         local base=tip and (tip.best or tip).base
         local want=gain and not pending and base and base>0 and not tip.empty and 100*gain/base or nil
         local item=ns.Items[id]
-        local label=class.." #"..id.." "..item.name
+        local label=class.." L"..cache.level.." #"..id.." "..item.name
         if item.reqSkill then label=label.." (requires skill "..item.reqSkill..")" end
         local required=cases[id]~=nil
         if required then
@@ -70,9 +80,42 @@ for _,class in ipairs({"HUNTER","DRUID","SHAMAN","PALADIN","MAGE","WARRIOR","ROG
         local own,_,why=nfg.estimate(link,cache,true)
         compare("self",label,want,own,why,required)
         local other,_,reason=nfg.estimate(link,cache,false)
-        compare("peer",label,want,other,reason,required)
+        if compare("peer",label,want,other,reason,required) then covered[item.slot]=true end
     end
     assert(not next(cases),class..": missing required test item")
+    return #ids
+end
+
+local trinketCount
+for _,class in ipairs({"HUNTER","DRUID","SHAMAN","PALADIN","MAGE","WARRIOR","ROGUE","PRIEST","WARLOCK"}) do
+    sample(class,false)
+    local count=sample(class,true)
+    assert(count>=193 and (not trinketCount or trinketCount==count))
+    trinketCount=count
+end
+print(("Checked %d trinkets for each of nine classes at level 60"):format(trinketCount))
+
+-- Most relics have no raw stats, and none with a usable baseline appear
+-- in the leveling sample. Compare the real effects as the player only.
+for _,test in ipairs({{"DRUID",22398,272429},{"SHAMAN",22395,272432},{"PALADIN",272434,279247}}) do
+    local class,old,id=unpack(test)
+    local ns,cache,nfg=fixture(class,{level=60,gear={[18]=old}})
+    local link=ns.ItemLink(id)
+    local tip=ns.Tooltip.Verdict(id,link,ns.GetPlayer(),true)
+    assert(tip.base>0 and tip.delta>0,class..": expected relic upgrade")
+    local value,_,reason=nfg.estimate(link,cache,true)
+    if compare("self",class.." #"..id,100*tip.delta/tip.base,value,reason,true) then
+        covered[ns.Items[id].slot]=true
+    end
+    assert(not nfg.estimate(link,cache,false),"invented peer relic effect")
+    total=total+1
+end
+-- Every inventory type needs an exact positive-baseline comparison,
+-- not just an ineligible sample or a row with no number on either side.
+local locations=0
+for slot,name in pairs(expectedSlots) do
+    assert(covered[slot],"No successful comparison for "..name)
+    locations=locations+1
 end
 for _,who in ipairs({"self","peer"}) do
     local parts={who}
@@ -82,6 +125,6 @@ for _,who in ipairs({"self","peer"}) do
     print(table.concat(parts," "))
 end
 assert(failures==0,failures.." native comparison regressions")
-assert(total>=6000 and metrics.self.match>=3200 and metrics.peer.match>=2900,
+assert(total>=12000 and metrics.self.match>=7000 and metrics.peer.match>=6500,
     "native sample or number of successful comparisons unexpectedly small")
-print(("PASS %d required checks; %d character/item pairs sampled"):format(checks,total))
+print(("PASS %d required checks; %d character/item pairs across %d inventory types"):format(checks,total,locations))

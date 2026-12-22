@@ -97,15 +97,14 @@ local function specLocked(list,p)
     end
 end
 
-local relics={[7]="PALADIN",[8]="DRUID",[9]="SHAMAN"}
 local function blocked(link,p)
     local lookup=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
     if not lookup then return end
     local _,_,_,loc,_,category,sub=lookup(link)
     if not plain(loc) or loc=="" then return end
     if incompatible(p.class,plain(category),plain(sub),loc) then return true end
-    if loc=="INVTYPE_RELIC" and plain(category)==4 and armor[p.class] and relics[plain(sub)] then
-        return relics[sub]~=p.class
+    if loc=="INVTYPE_RELIC" and plain(category)==4 and armor[p.class] and G.relicOwners[plain(sub)] then
+        return G.relicOwners[sub]~=p.class
     end
     if loc=="INVTYPE_WEAPONOFFHAND" and plain(category)==2 and armor[p.class]
         and p.class~="HUNTER" and p.class~="ROGUE" and p.class~="WARRIOR" then return true end
@@ -277,18 +276,11 @@ end
 
 -- Only a successful, post-deadline inspection is evidence. If a plausible
 -- slot was unreadable, or we can't identify the variant, leave it unknown.
-local positions={
-    INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CHEST={5},INVTYPE_ROBE={5},
-    INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_WRIST={9},INVTYPE_HAND={10},
-    INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_CLOAK={15},INVTYPE_WEAPON={16,17},
-    INVTYPE_2HWEAPON={16},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},
-    INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18},
-    INVTYPE_THROWN={18},INVTYPE_RELIC={18},
-}
-local function possible(link)
+function G.possibleSlots(link)
     local lookup=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
     if not lookup then return end
-    return positions[plain(select(4,lookup(link)))]
+    local ok,_,_,_,loc=pcall(lookup,link)
+    if ok then return G.equipmentSlots[plain(loc)] end
 end
 
 -- Prioritize stale gear once per character across overlapping rolls.
@@ -364,7 +356,7 @@ local function monitor(d,group)
     if not p or p.choice~="Need" or p.restricted or d.equipped or d.checkEnded or finished(d) then stop(d); return end
     if not d.check then
         local m=match(d,d.winner,group)
-        if not m or not d.closedAt or not possible(d.link) then return end
+        if not m or not d.closedAt or not G.possibleSlots(d.link) then return end
         d.checkWinner=d.winner
         d.check={guid=m.guid,due=d.closedAt+45}
     end
@@ -376,7 +368,7 @@ local function suffix(link)
 end
 local function equipped(link,gear)
     local id=link:match("item:(%d+)")
-    local slotsToCheck=possible(link)
+    local slotsToCheck=G.possibleSlots(link)
     if not id or not slotsToCheck then return end
     local uncertain=false
     for _,slot in ipairs(slotsToCheck) do

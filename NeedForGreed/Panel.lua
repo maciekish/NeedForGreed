@@ -334,7 +334,7 @@ end
 -- SwicUI draws the item heading first. Add native columns only on hover,
 -- reading the current drop rather than the one that first used this row.
 local roles={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
-local function roller(name,p,won,mark,blocked)
+local function roller(name,p,won,mark,blocked,comparable)
     local who=name==me and L("You") or short(name)
     if mark then who=warningTag(mark)..who end
     local role=roles[p.role]
@@ -345,6 +345,8 @@ local function roller(name,p,won,mark,blocked)
     if percent then
         local tint=math.abs(p.gain)<.5 and "b4bdc8" or p.gain>0 and "63e69e" or "ff837c"
         who=who.."  |cff"..tint..percent.."|r"
+    elseif comparable then
+        who=who.."  |cffb4bdc8—|r"
     end
     return who
 end
@@ -361,13 +363,14 @@ local function rollTooltip(row)
     elseif #names==0 then GameTooltip:AddLine(L("No rolls reported yet."),.75,.75,.75) end
     local columns=#names>20 and {}
     local frequent,restricted,unequipped,rebuilt
+    local comparable=ForeverLevelingBiS_API and G.possibleSlots(d.link)
     for i,name in ipairs(names) do
         local p=roster.players[name]
         local class=RAID_CLASS_COLORS[p.class] or classColor(d,name)
         local won,pass=name==d.winner,p.choice=="Pass"
         local mark,stats,streak=indicator(d,name)
         local blocked=G.cannotEquip(d.link,p)
-        local who=roller(name,p,won,mark,blocked)
+        local who=roller(name,p,won,mark,blocked,comparable)
         if not blocked and p.rebuilt and p.gain and not p.restricted then rebuilt=true end
         if mark==warningIcon then
             if p.restricted then restricted=true

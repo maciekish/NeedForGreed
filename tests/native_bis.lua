@@ -1,7 +1,7 @@
 -- Run with FOREVER_BIS_DIR pointing to a local Forever Leveling BiS installation.
 local ns,cache,nfg,api=assert(loadfile("tests/native_fixture.lua"))("HUNTER")
 local function compare(itemID,profile)
-    local link="|cnIQ3:|Hitem:"..itemID.."::::::::37:1485::1::1:28:4522:::::|h["..ns.Items[itemID].name.."]|h|r"
+    local link="|cnIQ3:|Hitem:"..itemID.."::::::::"..cache.level..":1485::1::1:28:4522:::::|h["..ns.Items[itemID].name.."]|h|r"
     local tip=ns.Tooltip.Verdict(itemID,link,ns.GetPlayer(),true)
     local expected=100*tip.delta/(tip.best or tip).base
     for _,historical in ipairs({false,true}) do
@@ -12,6 +12,7 @@ local function compare(itemID,profile)
     print(("PASS BiS %s %s: live and saved %.2f%% match the native tooltip"):format(profile,ns.Items[itemID].name,expected))
 end
 compare(274614,"default")
+compare(274615,"default")
 compare(274603,"default")
 
 -- BiS stores Marksmanship profiles under twohand even for dual wielders.
@@ -21,6 +22,7 @@ wp.New("HUNTER","marksmanship",37,"twohand","Test build")
 local _,info=api.GetWeights("HUNTER","marksmanship",37,"dualwield")
 assert(info.profile and info.source==api.GetSpecLines()[1].weights)
 compare(274614,"custom")
+compare(274615,"custom")
 compare(274603,"custom")
 compare(274610,"custom")
 compare(274598,"custom")
@@ -34,3 +36,34 @@ local gain=nfg.estimate(another,cache,true)
 assert(gain and math.abs(gain-100*second.delta/second.best.base)<1e-7,"second Monkey Ring")
 assert(not nfg.estimate(ns.ItemLink(1156),cache,true),"duplicate Unique ring")
 print("PASS legal second copy and duplicate Unique ring")
+
+-- These builds invert the verdict of their parent talent tree.
+local fixture=assert(loadfile("tests/native_fixture.lua"))
+ns,cache,nfg,api=fixture("HUNTER",{tree=3,spec="survivalmelee"})
+compare(14588,"melee Survival")
+ns,cache,nfg,api=fixture("PALADIN",{tree=3,spec="shockadin",setup="twohand",gear={[16]=12252,[17]=false}})
+compare(4550,"Shockadin")
+ns,cache,nfg,api=fixture("HUNTER",{level=60,spec="marksmanshippvp"})
+compare(278272,"Marksmanship PvP")
+compare(18676,"Marksmanship PvP")
+
+-- A new random suffix can replace the same ID, unlike an identical copy.
+local function variant(id,bonus)
+    return ("|cnIQ2:|Hitem:%d::::::::37:1485::1:1:%d::::::|h[Variant %d]|h|r"):format(id,bonus,bonus)
+end
+for _,test in ipairs({{11972,12719,12718},{11972,12718,12719},{9461,13012,13013}}) do
+    local id,old,new=unpack(test)
+    ns,cache,nfg,api=fixture("HUNTER",{gear={[11]=id},links={[11]=variant(id,old)}})
+    local link=variant(id,new)
+    local tip=ns.Tooltip.Verdict(id,link,ns.GetPlayer(),true)
+    local expected=100*tip.delta/tip.best.base
+    for _,historical in ipairs({false,true}) do
+        local own=nfg.estimate(link,cache,true,historical)
+        local peer=nfg.estimate(link,cache,false,historical)
+        assert(own and math.abs(own-expected)<.001,"variant: wrong personal slot")
+        if not ns.Items[id].unique then
+            assert(peer and math.abs(peer-expected)<.001,"variant: wrong peer slot")
+        end
+    end
+    print(("PASS BiS %d: %d to %d, %.2f%%"):format(id,old,new,expected))
+end

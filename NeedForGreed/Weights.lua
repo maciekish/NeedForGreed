@@ -13,15 +13,20 @@ local specs = {
 local slots = {
     INVTYPE_HEAD={1}, INVTYPE_NECK={2}, INVTYPE_SHOULDER={3}, INVTYPE_CHEST={5}, INVTYPE_ROBE={5},
     INVTYPE_WAIST={6}, INVTYPE_LEGS={7}, INVTYPE_FEET={8}, INVTYPE_WRIST={9}, INVTYPE_HAND={10},
-    INVTYPE_FINGER={11,12}, INVTYPE_CLOAK={15},
+    INVTYPE_FINGER={11,12}, INVTYPE_TRINKET={13,14}, INVTYPE_CLOAK={15},
     INVTYPE_WEAPON={16,17}, INVTYPE_WEAPONMAINHAND={16}, INVTYPE_WEAPONOFFHAND={17},
     INVTYPE_SHIELD={17}, INVTYPE_HOLDABLE={17},
-    INVTYPE_2HWEAPON={16}, INVTYPE_RANGED={18}, INVTYPE_RANGEDRIGHT={18}, INVTYPE_THROWN={18},
+    INVTYPE_2HWEAPON={16}, INVTYPE_RANGED={18}, INVTYPE_RANGEDRIGHT={18}, INVTYPE_THROWN={18}, INVTYPE_RELIC={18},
 }
+-- Scoring and the post-win equipment check must use the same slots.
+G.equipmentSlots=slots
+G.relicOwners={[7]="PALADIN",[8]="DRUID",[9]="SHAMAN"}
 local armor = { WARRIOR=4, PALADIN=4, HUNTER=3, SHAMAN=3, ROGUE=2, DRUID=2, PRIEST=1, MAGE=1, WARLOCK=1 }
 local stats = {
     ITEM_MOD_STRENGTH_SHORT="str", ITEM_MOD_AGILITY_SHORT="agi", ITEM_MOD_STAMINA_SHORT="sta",
     ITEM_MOD_INTELLECT_SHORT="int", ITEM_MOD_SPIRIT_SHORT="spi", RESISTANCE0_NAME="armor",
+    RESISTANCE2_NAME="firres", RESISTANCE3_NAME="natres", RESISTANCE4_NAME="frores",
+    RESISTANCE5_NAME="shares", RESISTANCE6_NAME="arcres",
     ITEM_MOD_ATTACK_POWER_SHORT="atkpwr", ITEM_MOD_RANGED_ATTACK_POWER_SHORT="rgdatkpwr",
     ITEM_MOD_FERAL_ATTACK_POWER_SHORT="feratkpwr", ITEM_MOD_MELEE_ATTACK_POWER_SHORT="feratkpwr",
     ITEM_MOD_SPELL_POWER_SHORT="splpwr", ITEM_MOD_SPELL_DAMAGE_DONE_SHORT="spldmg",
@@ -49,7 +54,7 @@ local function clean(v, kind)
     return known(v) and type(v)==kind
 end
 
--- Inspect the public tooltip for class restrictions and unique-equipped rings.
+-- Inspect the public tooltip for class restrictions and unique-equipped items.
 -- If tooltip data is unavailable, do not claim the item is wearable.
 local function eligible(link, class, checkUnique, distinct, scoring)
     if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
@@ -167,15 +172,20 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
     local id=tonumber(link:match("item:(%d+)") or "")
     local effect=effects[id] and effects[id][class..":"..spec]
     if id==867 and not effect then return nil,false,"unsupported effect" end
+    -- Some on-use items expose their spell before the tooltip is complete.
+    if weapon or loc=="INVTYPE_TRINKET" then
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if type(getSpell)=="function" then
+            local spell=getSpell(link)
+            if not known(spell) or spell~=nil and not effect then return nil,false,"unsupported equipment effect" end
+        elseif weapon then return nil end
+    end
     if weapon then
         if not hand or (hand~=16 and hand~=17 and hand~=18) then return nil end
-        -- Unknown procs and enchants cannot be valued by raw stats alone.
-        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
-        if type(getSpell)~="function" then return nil end
-        local spell=getSpell(link)
-        if not known(spell) or spell~=nil and not effect then return nil end
         local enchant=link:match("item:%d+:(%d+)")
         if enchant and tonumber(enchant)~=0 then return nil end
+    elseif classID==4 and loc=="INVTYPE_RELIC" then
+        if hand~=18 or G.relicOwners[subclass]~=class then return nil,false,"relic not usable" end
     elseif classID==4 then
         if hand==16 or hand==18 or hand==17 and loc~="INVTYPE_SHIELD" and loc~="INVTYPE_HOLDABLE" then return nil end
         local max=armor[class]
@@ -183,9 +193,9 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
         if level<40 and (class=="WARRIOR" or class=="PALADIN" or class=="HUNTER" or class=="SHAMAN") then max=max-1 end
         if loc=="INVTYPE_SHIELD" then
             if class~="PALADIN" and class~="WARRIOR" and class~="SHAMAN" then return nil,false,"shield not usable" end
-        elseif loc~="INVTYPE_FINGER" and subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
+        elseif not group[2] and loc~="INVTYPE_NECK" and loc~="INVTYPE_CLOAK" and subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
     else return nil end
-    local ok, loading,lines=eligible(link,class,loc=="INVTYPE_FINGER" or weapon,distinct,true)
+    local ok, loading,lines=eligible(link,class,group[2] or weapon,distinct,true)
     if not ok then return nil,loading,not loading and "tooltip or restriction" end
     local raw=getStats(link)
     if not clean(raw,"table") or not next(raw) then return nil,true end
@@ -206,9 +216,9 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
             if key=="ITEM_MOD_SPELL_PENETRATION_SHORT" and value~=0 and info.hitCaps then return nil end
             local weight=weights[stats[key]] or 0
             if key=="RESISTANCE0_NAME" then
-                -- Rings and weapons have no base armor. For body armor
+                -- Jewelry and weapons have no base armor. For body armor
                 -- GetItemStats merges both; don't let the split flip a verdict.
-                if weapon or loc=="INVTYPE_FINGER" or loc=="INVTYPE_NECK" then
+                if weapon or group[2] or loc=="INVTYPE_NECK" then
                     weight=weights.armorbonus or 0
                 else
                     uncertainty=value*((weights.armorbonus or 0)-weight)
@@ -216,7 +226,7 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
             end
             if not number(weight) then return nil end
             score=score+value*weight
-        elseif not key:match("^RESISTANCE[23456]_NAME$") then
+        else
             -- Unknown stats may represent a real effect; do not price them as zero.
             return nil,false,"unsupported stat "..(key:match("^%u[%u_0-9]*$") or "?")
         end
@@ -308,21 +318,44 @@ local function wornChange(api,link,oldLink,offLink)
     return nil,false,"no worn comparison"
 end
 
--- BiS may choose either ring. Verify which equipped score actually
+-- A random-suffix ring can share its ID with a different roll.
+-- Require distinct bonus IDs AND names; enchant, level, context and
+-- unique-instance fields alone do not make another variant.
+local function differentVariant(a,b)
+    local name=a:match("|h%[(.-)%]|h")
+    local other=b:match("|h%[(.-)%]|h")
+    if not name or not other or name==other then return false end
+    local seen={}
+    for i,link in ipairs({a,b}) do
+        local fields={}
+        for part in (link:match("item:([%d:%-]+)")..":"):gmatch("([^:]*):") do
+            fields[#fields+1]=tonumber(part) or 0
+        end
+        local count=fields[13] or 0
+        if count<1 or count>#fields-13 then return false end
+        for j=14,13+count do
+            if fields[j]==0 or i==2 and seen[fields[j]] then return false end
+            if i==1 then seen[fields[j]]=true end
+        end
+    end
+    return true
+end
+
+-- BiS may choose either ring or trinket. Verify which equipped score actually
 -- accounts for the reported gain; don't guess for caps or set changes.
-local function ringChange(api,link,a,b)
+local function pairedChange(api,link,a,b)
     local gain,waiting=api.GetGain(link)
     if waiting then return nil,true end
     if not number(gain) then return nil,false,"no worn comparison" end
     local score,wait=api.ScoreItem(link)
     if wait then return nil,true end
-    if not number(score) then return nil,false,"no ring score" end
+    if not number(score) then return nil,false,"no item score" end
     for _,old in ipairs({a,b}) do
         local base,pending=api.ScoreItem(old)
         if pending then return nil,true end
         if number(base) and base>0 and math.abs(score-gain-base)<.001 then return 100*gain/base end
     end
-    return nil,false,"ambiguous ring comparison"
+    return nil,false,"ambiguous paired comparison"
 end
 
 -- BiS computes personal gains from live equipment. Use that same
@@ -455,12 +488,6 @@ local function estimate(link, cache, isSelf, historical)
         if not clean(mainLoc,"string") then return nil,true end
         if mainLoc~="INVTYPE_2HWEAPON" then return nil end
     end
-    -- Supplying setup avoids the API defaulting to the owner's selected setup.
-    local weights,info=api.GetWeights(cache.class,spec,cache.level,setup)
-    if not clean(weights,"table") or not clean(info,"table") or not next(weights) then
-        G.weightsFailed=true
-        return nil,false,"weights unavailable"
-    end
     -- Determine which equipped slots are needed before scoring.
     local getInfo=C_Item and C_Item.GetItemInfo or GetItemInfo
     if not getInfo then return nil end
@@ -478,7 +505,8 @@ local function estimate(link, cache, isSelf, historical)
         local id=link:match("item:(%d+)")
         for _,slot in ipairs(group) do
             local old=cache.gear[slot]
-            if id and clean(old,"string") and old:match("item:(%d+)")==id then return nil end
+            if id and clean(old,"string") and old:match("item:(%d+)")==id
+                and not differentVariant(link,old) then return nil end
         end
         -- GetGain reads the live character. Never mix its gain with a
         -- different saved denominator or weapon setup.
@@ -490,31 +518,51 @@ local function estimate(link, cache, isSelf, historical)
             end
         end
     end
-    local worn
+    -- Only the owner's matching main line identifies a particular build.
+    -- Other characters' talent trees never reveal PvP or custom choices.
+    local line
+    local selected=spec
     if isSelf and type(api.GetGain)=="function" and type(api.ScoreItem)=="function" and type(api.GetSpecLines)=="function" then
         local lines=api.GetSpecLines()
-        local line=clean(lines,"table") and lines[1]
-        worn=clean(line,"table") and line.compare=="worn" and line.spec==spec and
-            (line.setup==nil or line.setup==setup) and
-            (not info.profile or clean(info.source,"string") and line.weights==info.source)
+        line=clean(lines,"table") and lines[1]
+        if not clean(line,"table") or line.compare~="worn" or line.setup and line.setup~=setup then
+            line=nil
+        elseif line.spec~=spec and clean(line.spec,"string") then
+            local build=type(api.GetBuild)=="function" and api.GetBuild(cache.class,line.spec)
+            if (clean(build,"table") and build.parent==spec and number(build.fromLevel) and cache.level>=build.fromLevel)
+                or (spec=="survival" and line.spec=="survivalmelee") then
+                selected=line.spec
+            end
+        end
     end
+    -- Supplying setup avoids the API defaulting to the owner's selected setup.
+    local weights,info=api.GetWeights(cache.class,selected,cache.level,setup)
+    if not clean(weights,"table") or not clean(info,"table") or not next(weights) then
+        G.weightsFailed=true
+        return nil,false,"weights unavailable"
+    end
+    local worn=line and line.spec==selected and
+        (not info.profile or clean(info.source,"string") and line.weights==info.source)
     if info.profile and not worn then return nil,false,"no matching personal profile" end
     local distinct
-    if loc=="INVTYPE_FINGER" then
-        local a,b=equipped(cache,live,11),equipped(cache,live,12)
+    if loc=="INVTYPE_FINGER" or loc=="INVTYPE_TRINKET" then
+        local a,b=equipped(cache,live,group[1]),equipped(cache,live,group[2])
         if not clean(a,"string") or not clean(b,"string") then return nil,false,"empty or unreadable slot" end
         local id=link:match("item:(%d+)")
         local left,right=a:match("item:(%d+)"),b:match("item:(%d+)")
-        if id and (id==left or id==right) then
-            -- A second non-Unique copy may replace the other ring, not
-            -- itself. BiS reports zero even for an illegal Unique copy.
-            if not worn or left==right then return nil,false,"ring already worn" end
+        local sameLeft=id and id==left and not differentVariant(link,a)
+        local sameRight=id and id==right and not differentVariant(link,b)
+        distinct=id and left and right and id~=left and id~=right
+        if sameLeft or sameRight then
+            -- A legal second copy can only replace the other slot.
+            -- BiS also reports zero for an illegal Unique copy.
+            if sameLeft and sameRight then return nil,false,"both slots already worn" end
             local allowed,pending=eligible(link,cache.class,true)
-            if not allowed then return nil,pending,"ring already worn" end
-            return ringChange(api,link,id==left and b or a)
-        end
-        distinct=id and left and right
-        if worn then return ringChange(api,link,a,b) end
+            if not allowed then return nil,pending,"item already worn" end
+            if worn then return pairedChange(api,link,sameLeft and b or a) end
+            group={sameLeft and group[2] or group[1]}
+            distinct=left and right and left~=right
+        elseif worn then return pairedChange(api,link,a,b) end
     elseif worn then
         -- GetGain checks wearability and chooses the best legal placement.
         -- Do not run the limited peer stat parser over a personal profile.
@@ -525,7 +573,7 @@ local function estimate(link, cache, isSelf, historical)
         -- BiS switches weight sets to judge these swaps, but ScoreItem
         -- only exposes the current setup's denominator.
         if (spec=="enhancement" or spec=="fury") and (loc=="INVTYPE_2HWEAPON")~=(setup=="twohand") then
-            if info.profile then return nil,false,"different weapon setup" end
+            if info.profile or selected~=spec then return nil,false,"different weapon setup" end
             local gain,pending=api.GetGain(link)
             if pending or not number(gain) then return nil,pending,"no worn comparison" end
             return compareHands(link,cache,spec,setup,loc,subclass,weights,info,old,off,gain)
@@ -570,14 +618,16 @@ local function estimate(link, cache, isSelf, historical)
                     local maximum=delta+math.max(0,proposed.uncertainty)-math.min(0,current.uncertainty)
                     if minimum<=0 and maximum>=0 then return nil,false,"ambiguous armor bonus" end
                 end
-                if current.score>0 and (not best or proposed.score-current.score>candidate.score-best) then
+                -- Never skip a zero-score slot in favor of replacing the
+                -- stronger item: the best swap then has no percentage base.
+                if current.score<=0 then return nil,false,"no comparable baseline" end
+                if not best or proposed.score-current.score>candidate.score-best then
                     candidate,best=proposed,current.score
                 end
             end
         elseif classID~=2 then return nil,false,"empty or unreadable slot" end
     end
     if not candidate or not number(best) or not number(candidate.score) then return nil,false,"no comparable baseline" end
-    if best<=0 then return nil end
     return 100*(candidate.score-best)/best
 end
 
