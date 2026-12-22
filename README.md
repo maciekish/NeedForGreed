@@ -33,8 +33,13 @@ percentage estimates the change in item score, not DPS. For your own gear,
 the addon uses BiS's comparison against worn equipment, including a selected
 custom profile that matches your main spec and setup. Teammates use their
 largest talent tree, public weights and observed gear, never your custom
-profile. Ambiguous comparisons, unknown items, effects that cannot
-be priced and missing data may leave a blank. At login, the last ten drops
+profile. Weapon comparisons account for both hands, including the shield
+or held item displaced by a two-hander.
+
+A red **🚫** in place of a percentage means a confirmed class, race or
+specialization restriction, not a warning about a roll. Missing inspections,
+unverified restrictions, ambiguous comparisons and effects that cannot be
+priced may leave a blank instead. At login, the last ten drops
 retry missing comparisons. Hovering an older drop or previewing a report
 does the same without requesting new inspections. **~** marks scores rebuilt
 from cached gear, which may differ from what the player wore at the time.
@@ -233,8 +238,11 @@ Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
 Run `lua5.1 tests/check.lua`. To compare ring and weapon percentages with
 the actual Forever Leveling BiS 1.22.0 tooltip, run
 `FOREVER_BIS_DIR=/path/to/ForeverLevelingBiS lua5.1 tests/native_bis.lua`
-in a separate process. This optional replay uses synthetic equipment, not
-SavedVariables. For offline UI checks with a sibling Preflight
+in a separate process. With the same environment variable, run
+`lua5.1 tests/native_matrix.lua` to sample all nine classes against the installed
+item database. Add `--details` to see missing or approximate peer scores.
+These optional replays use synthetic equipment, not SavedVariables, and
+simulate game API calls. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
 CI tests SwicUI v1.11.0 and v1.10.0 and the offline renderer from Preflight v1.4.0.
 For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`

@@ -334,12 +334,13 @@ end
 -- SwicUI draws the item heading first. Add native columns only on hover,
 -- reading the current drop rather than the one that first used this row.
 local roles={TANK="Tank",HEALER="Healer",DAMAGER="DPS"}
-local function roller(name,p,won,mark)
+local function roller(name,p,won,mark,blocked)
     local who=name==me and L("You") or short(name)
     if mark then who=warningTag(mark)..who end
     local role=roles[p.role]
     if role then who="|A:UI-LFG-RoleIcon-"..role.."-Micro:15:15|a "..who end
     if won then who=who.."  |cffffd140"..L("Won").."|r" end
+    if blocked then return who.."  |T"..rollIcons.Pass..":0|t" end
     local percent=G.percent(p)
     if percent then
         local tint=math.abs(p.gain)<.5 and "b4bdc8" or p.gain>0 and "63e69e" or "ff837c"
@@ -365,8 +366,9 @@ local function rollTooltip(row)
         local class=RAID_CLASS_COLORS[p.class] or classColor(d,name)
         local won,pass=name==d.winner,p.choice=="Pass"
         local mark,stats,streak=indicator(d,name)
-        local who=roller(name,p,won,mark)
-        if p.rebuilt and p.gain and not p.restricted then rebuilt=true end
+        local blocked=G.cannotEquip(d.link,p)
+        local who=roller(name,p,won,mark,blocked)
+        if not blocked and p.rebuilt and p.gain and not p.restricted then rebuilt=true end
         if mark==warningIcon then
             if p.restricted then restricted=true
             elseif won and d.unequipped then unequipped=true end

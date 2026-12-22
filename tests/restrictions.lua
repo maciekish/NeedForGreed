@@ -37,6 +37,11 @@ test("PRIEST",4,1,true)
 test("MAGE",4,1,false)
 allowed="Mag, nieznana"
 test("PRIEST",4,1,false)
+Enum.TooltipDataLineType={NestedBlock=19}
+C_TooltipInfo.GetHyperlink=function()
+    return {lines={{leftText="Gear"},{type=19},{leftText="Klasy: Kapłan"}}}
+end
+test("MAGE",4,1,false)
 C_TooltipInfo.GetHyperlink=function() error("missing") end
 test("PRIEST",4,1,false)
 print("PASS class-only Need restrictions, trainable gear, unknown data and corrections")

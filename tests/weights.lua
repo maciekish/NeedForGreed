@@ -1,4 +1,5 @@
 local G={}
+assert(loadfile("NeedForGreed/Roster.lua"))("NeedForGreed",G)
 assert(loadfile("NeedForGreed/Weights.lua"))("NeedForGreed",G)
 ITEM_CLASSES_ALLOWED="Classes: %s"
 ITEM_UNIQUE_EQUIPPABLE="Unique-Equipped"
@@ -38,7 +39,26 @@ info.profile=true; check("new",nil); info.profile=false
 items.new.stats.ITEM_MOD_UNKNOWN_SHORT=1; check("new",nil); items.new.stats.ITEM_MOD_UNKNOWN_SHORT=nil
 items.new.lines={{leftText="Classes: Warrior"}}; check("new",nil)
 items.new.lines={{leftText="Classes: Mage"}}; check("new",50)
+Enum={TooltipDataLineType={UsageRequirement=43},TooltipDataUsageRequirementType={Skill=4}}
+items.new.lines={{type=43,requirementType=4,leftText="Requires Engineering"}}
+check("new",nil)
+assert(not G.classLocked("new","MAGE"))
+ITEM_SPELL_TRIGGER_ONUSE="Use:"
+items.new.lines={{leftText="Use: Restores 15 health."}}
+check("new",nil)
+items.new.lines=nil
 items.new.level=41; check("new",nil); items.new.level=nil
+-- A missing armorbonus weight means zero. Merged armor may make a
+-- small downgrade look like an upgrade if all of it is counted as base.
+local beforeArmor=ForeverLevelingBiS_API.GetWeights
+ForeverLevelingBiS_API.GetWeights=function() return {int=1,armor=.01},{} end
+items.old.stats.RESISTANCE0_NAME=65
+items.new.stats={ITEM_MOD_INTELLECT_SHORT=9,RESISTANCE0_NAME=180}
+local comparison,_,reason=G.estimate("new",cache,false)
+assert(not comparison and reason=="ambiguous armor bonus")
+items.old.stats.RESISTANCE0_NAME=nil
+items.new.stats={ITEM_MOD_INTELLECT_SHORT=15}
+ForeverLevelingBiS_API.GetWeights=beforeArmor
 items.new.stats.ITEM_MOD_INTELLECT_SHORT=200; check("new",1900); items.new.stats.ITEM_MOD_INTELLECT_SHORT=15
 cache.tree=2; local previous=ForeverLevelingBiS_API.GetWeights; ForeverLevelingBiS_API.GetWeights=function() error("broken API") end
 assert(G.estimate("new",cache,false)==nil); ForeverLevelingBiS_API.GetWeights=previous; cache.tree=3
@@ -88,7 +108,15 @@ cache.gear[16]="blade"
 -- old 20-2+3=21, new 30-6+3=27
 local gain=G.estimate("up",cache,false)
 assert(math.abs(gain-100*6/21)<1e-9)
-items.up.sub=7; assert(G.estimate("up",cache,false)==nil); items.up.sub=15
+items.up.sub=4; assert(G.estimate("up",cache,false)==nil); items.up.sub=15
+items.up.lines[2]={leftText="Unique"}
+items["item:42"],items["item:41"]=items.up,items.blade
+cache.gear[16]="item:41"
+assert(G.estimate("item:42",cache,false)==gain)
+items.up.lines[2]={leftText="Unique-Equipped: Example (1)"}
+assert(not G.estimate("item:42",cache,false))
+items.up.lines[2]=nil
+cache.gear[16]="blade"
 items.up.spell="Proc"; assert(G.estimate("up",cache,false)==nil); items.up.spell=nil
 ITEM_SPELL_TRIGGER_ONPROC="Chance on hit:"
 items.up.lines[2]={leftText="Chance on hit: Fire damage"}; assert(G.estimate("up",cache,false)==nil)
@@ -98,20 +126,51 @@ items.up.lines={{leftText="10 - 20 Damage",rightText="Speed 1,60"}}
 items.up.stats.ITEM_MOD_UNKNOWN_SHORT=1; assert(G.estimate("up",cache,false)==nil); items.up.stats.ITEM_MOD_UNKNOWN_SHORT=nil
 C_Item.GetItemSpell=nil; assert(G.estimate("up",cache,false)==nil)
 C_Item.GetItemSpell=function(link) return items[link].spell end
+cache.class="ROGUE"
 items.off=weapon(10,"2.40",15,"INVTYPE_WEAPONOFFHAND")
 items.offup=weapon(20,"2.80",15,"INVTYPE_WEAPONOFFHAND")
 cache.gear[17]="off"
-assert(math.abs(G.estimate("offup",cache,false)-180)<1e-8)
+-- 18 gained over the equipped pair: 21 main hand plus 10 off hand.
+assert(math.abs(G.estimate("offup",cache,false)-100*18/31)<1e-8)
 -- A generic weapon can replace either hand; choose the larger score gain,
 -- not the larger percentage from a smaller off-hand baseline.
 items.mainGeneric=weapon(10,"2.40",15,"INVTYPE_WEAPON")
 items.offGeneric=weapon(10,"2.40",15,"INVTYPE_WEAPON")
 items.genericUp=weapon(15,"2.40",15,"INVTYPE_WEAPON")
 cache.gear[16]="mainGeneric"; cache.gear[17]="offGeneric"
-assert(math.abs(G.estimate("genericUp",cache,false)-100*10/23)<1e-8)
+assert(math.abs(G.estimate("genericUp",cache,false)-100*10/33)<1e-8)
+-- A stronger generic main hand can replace a weaker off hand when
+-- the new weapon goes in the main hand: -2 at main, +5 at off.
+items.offGeneric.stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT=5
+items.rearrange=weapon(9,"2.40",15,"INVTYPE_WEAPONMAINHAND")
+assert(math.abs(G.estimate("rearrange",cache,false)-100*3/28)<1e-8)
+items.offGeneric.stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT=10
+-- Spec preferences affect the simulated hand, not the class restriction.
+items.sword=weapon(15,"2.40",7,"INVTYPE_WEAPON")
+items.mainSword=weapon(15,"2.40",7)
+cache.tree,cache.level=1,17
+assert(G.estimate("mainSword",cache,false))
+cache.level=18
+assert(not G.estimate("mainSword",cache,false) and not G.cannotEquip("mainSword",cache))
+cache.level=39
+assert(math.abs(G.estimate("sword",cache,false)-100*5/33)<1e-8)
+cache.level=40
+assert(not G.estimate("sword",cache,false))
+cache.tree=3
+assert(math.abs(G.estimate("sword",cache,false)-100*5/33)<1e-8)
+items.guard={loc="INVTYPE_SHIELD",sub=6,stats={ITEM_MOD_INTELLECT_SHORT=8}}
+items.pole=weapon(16,"3.30",6,"INVTYPE_2HWEAPON")
+local arms={class="WARRIOR",level=41,tree=1,gear={[16]="pole"}}
+assert(not G.estimate("guard",arms,false) and not G.cannotEquip("guard",arms))
+arms.class,arms.tree="PALADIN",3
+assert(not G.estimate("guard",arms,false) and not G.cannotEquip("guard",arms))
+cache.class="HUNTER"
 items.bow=weapon(10,"2.80",2,"INVTYPE_RANGED")
 items.bowup=weapon(20,"3.20",2,"INVTYPE_RANGED")
 cache.gear[18]="bow"
+assert(math.abs(G.estimate("bowup",cache,false)-100*34/30)<1e-8)
+items.crossbow=weapon(10,"2.80",18,"INVTYPE_RANGEDRIGHT")
+cache.gear[18]="crossbow"
 assert(math.abs(G.estimate("bowup",cache,false)-100*34/30)<1e-8)
 items.up.lines[1].rightText={}; assert(G.estimate("up",cache,false)==nil)
 local secret={}; issecretvalue=function(v) return v==secret end
@@ -230,6 +289,11 @@ local paladin={class="PALADIN",tree=2,level=37,gear={[16]=outlaw,[17]="shield"}}
 assert(G.estimate("newShield",paladin,true)==20)
 paladin.gear[17]=nil
 assert(not G.estimate("newShield",paladin,true))
+items.staff=weapon(28,"3.20",10,"INVTYPE_2HWEAPON")
+mage.gear[16],mage.gear[17]="staff",nil
+line.spec,line.setup="frost","twohand"
+api.ScoreItem=function(link) assert(link=="staff");return 40 end
+assert(G.estimate("newFocus",mage,true)==25,"off-hand replacement removes the staff")
 -- BiS evaluates a two-hander under the other setup's weights. Its
 -- public API only exposes the equipped score under the current setup.
 items.twohand=weapon(28,"3.20",5,"INVTYPE_2HWEAPON")

@@ -49,7 +49,8 @@ function G.report(d)
         if p.roll and p.choice~="Pass" then result=result.." "..p.roll end
         if d.winner==name then result=result.." ("..L("Won")..")" end
         local who,realm=name:match("^([^-]+)%-(.+)$")
-        rows[#rows+1]=table.concat({realm==GetNormalizedRealmName() and who or name,G.percent(p) or "—",result}," / ")
+        local score=not G.cannotEquip(d.link,p) and G.percent(p)
+        rows[#rows+1]=table.concat({realm==GetNormalizedRealmName() and who or name,score or "—",result}," / ")
     end
     for _,line in ipairs(rows) do
         if #line>255 or line:find("[%c|]") then return notice() end

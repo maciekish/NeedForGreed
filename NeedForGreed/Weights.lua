@@ -1,7 +1,7 @@
 local _, G = ...
 
 -- The API exposes weights, not a way to score another player's gear. These
--- estimates cover ordinary stat gear and matching weapons only: trinket effects,
+-- estimates cover ordinary stat gear and comparable weapons: trinket effects,
 -- set bonuses, talents/racials and capped stats cannot be inferred reliably.
 local specs = {
     WARRIOR={"arms","fury","protection"}, PALADIN={"holy","protection","retribution"},
@@ -51,15 +51,20 @@ end
 
 -- Inspect the public tooltip for class restrictions and unique-equipped rings.
 -- If tooltip data is unavailable, do not claim the item is wearable.
-local function eligible(link, class, checkUnique, distinctRings)
+local function eligible(link, class, checkUnique, distinct, scoring)
     if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
     local tip = C_TooltipInfo.GetHyperlink(link)
     if not clean(tip,"table") or not clean(tip.lines,"table") or #tip.lines==0 then return nil,true end
     local template = ITEM_CLASSES_ALLOWED or "Classes: %s"
     local prefix = clean(template,"string") and template:match("^(.-)%%s")
     if not prefix or prefix=="" or (checkUnique and not clean(ITEM_UNIQUE,"string")) then return nil end
+    local types=Enum and Enum.TooltipDataLineType
+    local requirements=Enum and Enum.TooltipDataUsageRequirementType
     for _, line in ipairs(tip.lines) do
         if not clean(line,"table") then return nil end
+        if types and types.NestedBlock and line.type==types.NestedBlock then break end
+        if scoring and types and requirements and requirements.Skill and line.type==types.UsageRequirement
+            and line.requirementType==requirements.Skill then return nil end
         if not line.leftText and TooltipUtil and TooltipUtil.SurfaceArgs then TooltipUtil.SurfaceArgs(line) end
         local text = line.leftText
         if text~=nil and not clean(text,"string") then return nil end
@@ -81,15 +86,15 @@ local function eligible(link, class, checkUnique, distinctRings)
                 end
                 if not found then return false end
             end
-            -- Unique only rules out a copy of the same ring. A named
+            -- Unique only rules out a copy of the same item. A named
             -- limit category can still conflict across different item IDs.
             if checkUnique and ((ITEM_UNIQUE_EQUIPPABLE and text:find(ITEM_UNIQUE_EQUIPPABLE,1,true)) or
                 text:sub(1,#ITEM_UNIQUE)==ITEM_UNIQUE) then
-                if not distinctRings or text~=ITEM_UNIQUE and text~=ITEM_UNIQUE_EQUIPPABLE then return false end
+                if not distinct or text~=ITEM_UNIQUE and text~=ITEM_UNIQUE_EQUIPPABLE then return false end
             end
         end
     end
-    return true
+    return true,false,tip.lines
 end
 
 function G.classLocked(link,class)
@@ -100,6 +105,41 @@ end
 -- Forever can expose flat weapon damage as an equip effect only. The
 -- BiS 1.22 item data lists +2 on Knucklebone; do not count it twice.
 local damageEffects={[274614]=2}
+-- BiS 1.22 models these equipment effects as additional stats, which
+-- GetItemStats doesn't include. Never substitute an owner's personal score.
+local effects={
+    [7730]={["SHAMAN:enhancement"]={atkpwr=55.9}}, -- Cobalt Crusher
+    [7726]={["PALADIN:protection"]={spldmg=8.6},["WARRIOR:protection"]={atkpwr=8.7}}, -- Aegis
+    [867]={["PALADIN:protection"]={spldmg=21.5},["HUNTER:marksmanship"]={rgdatkpwr=24.7},
+        ["SHAMAN:enhancement"]={atkpwr=27.2}}, -- Gloves of Holy Might
+}
+
+-- Shield block on the base item is a separate line. GetItemStats only
+-- returns extra block from stat bonuses.
+local function shieldBlock(lines)
+    local template=SHIELD_BLOCK_TEMPLATE or "%s Block"
+    local pattern=template:gsub("([%^%$%(%)%.%[%]%*%+%-%?])","%%%1"):gsub("%%[sd]","(%%d+)")
+    for _,line in ipairs(lines) do
+        if Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.NestedBlock
+            and line.type==Enum.TooltipDataLineType.NestedBlock then break end
+        if not line.leftText and TooltipUtil and TooltipUtil.SurfaceArgs then TooltipUtil.SurfaceArgs(line) end
+        if clean(line.leftText,"string") then
+            local value=tonumber(line.leftText:match("^"..pattern.."$"))
+            if value then return value end
+        end
+    end
+end
+
+local function passiveStat(text,raw,damage)
+    local n=tonumber(text:match("%d+"))
+    if not n or n==0 then return false end
+    if damage==n then return true end
+    for key,v in pairs(raw) do
+        local pct=percentages[key]
+        if pct and v==n*pct[2] then return true end
+        if stats[key] and key~="RESISTANCE0_NAME" and n==v then return true end
+    end
+end
 local function weaponDamage(w,class,spec)
     local form=class=="DRUID" and (spec=="feral" and 1 or spec=="bear" and 2.5)
     local value=(w.dps or 0)/(form or w.speedRef or 2.4)+(w.ohDps or 0)/(w.ohSpeedRef or 2.4)
@@ -109,7 +149,7 @@ local function weaponDamage(w,class,spec)
     return value
 end
 
-local function item(link, class, level, weights, info, hand, spec, distinctRings)
+local function item(link, class, level, weights, info, hand, spec, distinct)
     local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     local getStats = C_Item and C_Item.GetItemStats or GetItemStats
     local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -124,28 +164,32 @@ local function item(link, class, level, weights, info, hand, spec, distinctRings
     local _, _, _, _, _, classID, subclass = instant(link)
     if not number(classID) or not number(subclass) then return nil end
     local weapon=classID==2
+    local id=tonumber(link:match("item:(%d+)") or "")
+    local effect=effects[id] and effects[id][class..":"..spec]
+    if id==867 and not effect then return nil,false,"unsupported effect" end
     if weapon then
         if not hand or (hand~=16 and hand~=17 and hand~=18) then return nil end
-        -- Equipped matching weapon proves proficiency, but procs, enchants and
-        -- unknown spell effects cannot be reconstructed from stat weights.
+        -- Unknown procs and enchants cannot be valued by raw stats alone.
         local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
         if type(getSpell)~="function" then return nil end
         local spell=getSpell(link)
-        if not known(spell) or spell~=nil then return nil end
+        if not known(spell) or spell~=nil and not effect then return nil end
         local enchant=link:match("item:%d+:(%d+)")
         if enchant and tonumber(enchant)~=0 then return nil end
     elseif classID==4 then
-        if hand==16 or hand==17 or hand==18 then return nil end
+        if hand==16 or hand==18 or hand==17 and loc~="INVTYPE_SHIELD" and loc~="INVTYPE_HOLDABLE" then return nil end
         local max=armor[class]
         if not max then return nil end
         if level<40 and (class=="WARRIOR" or class=="PALADIN" or class=="HUNTER" or class=="SHAMAN") then max=max-1 end
-        if loc~="INVTYPE_FINGER" and subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
+        if loc=="INVTYPE_SHIELD" then
+            if class~="PALADIN" and class~="WARRIOR" and class~="SHAMAN" then return nil,false,"shield not usable" end
+        elseif loc~="INVTYPE_FINGER" and subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
     else return nil end
-    local ok, loading=eligible(link,class,loc=="INVTYPE_FINGER" or weapon,distinctRings)
+    local ok, loading,lines=eligible(link,class,loc=="INVTYPE_FINGER" or weapon,distinct,true)
     if not ok then return nil,loading,not loading and "tooltip or restriction" end
     local raw=getStats(link)
     if not clean(raw,"table") or not next(raw) then return nil,true end
-    local score,damage=0,damageEffects[tonumber(link:match("item:(%d+)") or "")]
+    local score,damage,uncertainty=0,damageEffects[id],0
     for key,value in pairs(raw) do
         if not clean(key,"string") or not number(value) then return nil end
         local pct=percentages[key]
@@ -161,6 +205,15 @@ local function item(link, class, level, weights, info, hand, spec, distinctRings
         elseif stats[key] then
             if key=="ITEM_MOD_SPELL_PENETRATION_SHORT" and value~=0 and info.hitCaps then return nil end
             local weight=weights[stats[key]] or 0
+            if key=="RESISTANCE0_NAME" then
+                -- Rings and weapons have no base armor. For body armor
+                -- GetItemStats merges both; don't let the split flip a verdict.
+                if weapon or loc=="INVTYPE_FINGER" or loc=="INVTYPE_NECK" then
+                    weight=weights.armorbonus or 0
+                else
+                    uncertainty=value*((weights.armorbonus or 0)-weight)
+                end
+            end
             if not number(weight) then return nil end
             score=score+value*weight
         elseif not key:match("^RESISTANCE[23456]_NAME$") then
@@ -169,31 +222,39 @@ local function item(link, class, level, weights, info, hand, spec, distinctRings
         end
     end
     if damage then score=score+damage*weaponDamage(weights,class,spec) end
+    if effect then
+        for key,v in pairs(effect) do score=score+v*(weights[key] or 0) end
+    end
+    if loc=="INVTYPE_SHIELD" and (weights.block or 0)~=0 then
+        local block=shieldBlock(lines)
+        if not block then return nil,true,"shield data pending" end
+        score=score+block*weights.block
+    end
+    local speed
+    local types=Enum and Enum.TooltipDataLineType
+    for _,line in ipairs(lines) do
+        if types and types.NestedBlock and line.type==types.NestedBlock then break end
+        local left,right=line.leftText,line.rightText
+        if left then
+            local use,equip,proc=ITEM_SPELL_TRIGGER_ONUSE,ITEM_SPELL_TRIGGER_ONEQUIP,ITEM_SPELL_TRIGGER_ONPROC
+            if use and left:find(use,1,true) or proc and left:find(proc,1,true) and not effect
+                or equip and left:find(equip,1,true) and not effect and not passiveStat(left,raw,damage) then
+                return nil,false,"unsupported equipment effect"
+            end
+        end
+        if weapon and right~=nil and not clean(right,"string") then return nil end
+        if weapon and left and right and left:find("%d") then
+            local whole,frac=right:match("(%d+)[%.,](%d+)%s*$")
+            local n=whole and tonumber(whole.."."..frac)
+            if n and n>0 and n<10 then
+                if speed then return nil end
+                speed=n
+            end
+        end
+    end
     if weapon then
         local dps=raw.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
         if not number(dps) or dps<=0 then return nil end
-        local tip=C_TooltipInfo.GetHyperlink(link)
-        if not clean(tip,"table") or not clean(tip.lines,"table") then return nil,true end
-        local speed
-        for _,line in ipairs(tip.lines) do
-            if not clean(line,"table") then return nil end
-            if not line.leftText and TooltipUtil and TooltipUtil.SurfaceArgs then TooltipUtil.SurfaceArgs(line) end
-            local left,right=line.leftText,line.rightText
-            if (left~=nil and not clean(left,"string")) or (right~=nil and not clean(right,"string")) then return nil end
-            if left then
-                for _,trigger in ipairs({ITEM_SPELL_TRIGGER_ONUSE or "", ITEM_SPELL_TRIGGER_ONEQUIP or "", ITEM_SPELL_TRIGGER_ONPROC or ""}) do
-                    if clean(trigger,"string") and trigger~="" and left:find(trigger,1,true) then return nil end
-                end
-            end
-            if left and right and left:find("%d") then
-                local whole,frac=right:match("(%d+)[%.,](%d+)%s*$")
-                local n=whole and tonumber(whole.."."..frac)
-                if n and n>0 and n<10 then
-                    if speed then return nil end
-                    speed=n
-                end
-            end
-        end
         if not speed then return nil end
         local key=hand==18 and "rangedSpeed" or hand==17 and "ohSpeed" or "speed"
         local dpsKey=hand==18 and "rangedDps" or hand==17 and "ohDps" or "dps"
@@ -226,7 +287,7 @@ local function item(link, class, level, weights, info, hand, spec, distinctRings
         if not number(typeScore) then return nil end
         score=score+math.max(0,dps*dw+speedScore+typeScore)
     end
-    return {score=score,slots=group,loc=loc}
+    return {score=score,slots=group,loc=loc,uncertainty=uncertainty}
 end
 
 local function wornChange(api,link,oldLink,offLink)
@@ -271,6 +332,91 @@ local function equipped(cache,isSelf,slot)
         return GetInventoryItemLink("player",slot)
     end
     return cache.gear[slot]
+end
+
+-- A main-hand change can replace a two-hander or leave the other
+-- hand in place. BiS divides the gain by the whole previous pair.
+local function compareHands(link,cache,spec,setup,loc,subclass,weights,info,main,off,nativeGain)
+    local class,level=cache.class,cache.level
+    if not clean(main,"string") then return nil,false,"missing main hand" end
+    local id=link:match("item:(%d+)")
+    local first=main:match("item:(%d+)")
+    local second=off and off:match("item:(%d+)")
+    local distinct=id and first and id~=first and (not off or second and id~=second)
+    local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local _,_,_,oldLoc,_,kind,oldSub=instant(main)
+    if not clean(oldLoc,"string") or not number(kind) then return nil,true end
+    if kind~=2 then return nil,false,"unsupported main hand" end
+    local two=loc=="INVTYPE_2HWEAPON"
+    local oldTwo=oldLoc=="INVTYPE_2HWEAPON"
+    local offOnly=loc=="INVTYPE_WEAPONOFFHAND" or loc=="INVTYPE_SHIELD" or loc=="INVTYPE_HOLDABLE"
+    if oldTwo and off or not oldTwo and offOnly and not off then return nil,false,"no off-hand comparison" end
+    if offOnly and (spec=="arms" or spec=="retribution" or spec=="fury" and loc~="INVTYPE_WEAPONOFFHAND") then
+        return nil,false,"not a comparable off hand"
+    end
+    if two and spec=="protection" or loc=="INVTYPE_HOLDABLE" and
+        (class=="HUNTER" or class=="WARRIOR" or class=="ROGUE" or spec=="protection") then
+        return nil,false,"not a comparable weapon setup"
+    end
+    if loc=="INVTYPE_WEAPONOFFHAND" and setup~="dualwield" then return nil,false,"not dual wielding" end
+    local allowed=G.weaponAllowed(class,subclass)
+    if loc~="INVTYPE_SHIELD" and loc~="INVTYPE_HOLDABLE"
+        and (allowed==false or not allowed and oldSub~=subclass) then
+        return nil,false,"weapon proficiency"
+    end
+    if two~=oldTwo then
+        -- Use the candidate setup for BOTH weapons, never a mix of
+        -- shield and two-hand weights. Do not invent a companion item.
+        local target="twohand"
+        if not two then
+            if spec=="enhancement" or spec=="protection" then target="shield"
+            elseif class=="HUNTER" or spec=="fury" then target="dualwield"
+            else target="held" end
+        end
+        if target~=setup then
+            weights,info=ForeverLevelingBiS_API.GetWeights(class,spec,level,target)
+            if not clean(weights,"table") or not next(weights) or not clean(info,"table") or info.profile then
+                return nil,false,"no public setup weights"
+            end
+        end
+    end
+    local current,wait,why=item(main,class,level,weights,info,16,spec,distinct)
+    if not current then return nil,wait,why or "unsupported equipped item" end
+    local base=current.score
+    local other
+    if off then
+        other,wait,why=item(off,class,level,weights,info,17,spec,distinct)
+        if not other then return nil,wait,why or "unsupported off hand" end
+        base=base+other.score
+    end
+    if base<=0 then return nil,false,"no comparable baseline" end
+    if nativeGain then return 100*nativeGain/base end
+    -- BiS's default Rogue comparisons prefer daggers in specific hands.
+    -- These are not proficiency restrictions and must not create icons.
+    local daggerMain=level>=18 and (spec=="assassination" or spec=="subtlety")
+    local daggerOff=level>=40 and spec=="assassination"
+    local gain
+    if not offOnly and (not daggerMain or subclass==15) then
+        local proposal
+        proposal,wait,why=item(link,class,level,weights,info,16,spec,distinct)
+        if not proposal then return nil,wait,why or "unsupported drop" end
+        gain=proposal.score-(two and base or current.score)
+        if not two and other and setup=="dualwield" and oldLoc=="INVTYPE_WEAPON" and main~=link
+            and (not daggerOff or oldSub==15) then
+            -- The current main hand can also displace a weaker off hand.
+            local moved=item(main,class,level,weights,info,17,spec,distinct)
+            if moved then gain=gain+math.max(0,moved.score-other.score) end
+        end
+    end
+    if (offOnly or other and loc=="INVTYPE_WEAPON" and setup=="dualwield") and (not daggerOff or subclass==15) then
+        local proposal
+        proposal,wait,why=item(link,class,level,weights,info,17,spec,distinct)
+        if not proposal then return nil,wait,why or "unsupported drop" end
+        local delta=proposal.score-(oldTwo and base or other.score)
+        if not gain or delta>gain then gain=delta end
+    end
+    if gain then return 100*gain/base end
+    return nil,false,"not a comparable weapon setup"
 end
 
 local function estimate(link, cache, isSelf, historical)
@@ -379,13 +525,24 @@ local function estimate(link, cache, isSelf, historical)
         -- BiS switches weight sets to judge these swaps, but ScoreItem
         -- only exposes the current setup's denominator.
         if (spec=="enhancement" or spec=="fury") and (loc=="INVTYPE_2HWEAPON")~=(setup=="twohand") then
-            return nil,false,"different weapon setup"
+            if info.profile then return nil,false,"different weapon setup" end
+            local gain,pending=api.GetGain(link)
+            if pending or not number(gain) then return nil,pending,"no worn comparison" end
+            return compareHands(link,cache,spec,setup,loc,subclass,weights,info,old,off,gain)
         end
-        if not clean(off,"string") and (not known(off) or off~=nil or group[1]==17) then
-            return nil,false,"empty or unreadable off hand"
+        if not clean(off,"string") then
+            if not known(off) or off~=nil then return nil,false,"unreadable off hand" end
+            if group[1]==17 then
+                local _,_,_,oldLoc=instant(old)
+                if not clean(oldLoc,"string") then return nil,true end
+                if oldLoc~="INVTYPE_2HWEAPON" then return nil,false,"empty off hand" end
+            end
         end
         return wornChange(api,link,old,off)
+    elseif group[1]==16 or group[1]==17 then
+        return compareHands(link,cache,spec,setup,loc,subclass,weights,info,cache.gear[16],cache.gear[17])
     end
+    if loc=="INVTYPE_THROWN" and cache.class=="HUNTER" then return nil,false,"unsupported ranged setup" end
     local candidate,best
     for _,slot in ipairs(group) do
         local old=equipped(cache,live,slot)
@@ -395,12 +552,24 @@ local function estimate(link, cache, isSelf, historical)
             if not oldName then return nil,true end
             local _,_,_,oldLoc,_,oldClass,oldSubclass=instant(old)
             if not clean(oldLoc,"string") or not number(oldClass) or not number(oldSubclass) then return nil,true end
-            if classID~=2 or (oldClass==2 and oldSubclass==subclass and oldLoc==loc) then
+            local ranged=slot==18 and oldClass==2 and slots[oldLoc] and slots[oldLoc][1]==18
+                and (oldSubclass==subclass or G.weaponAllowed(cache.class,subclass))
+            if classID~=2 or ranged then
+                if ranged then
+                    local id,other=link:match("item:(%d+)"),old:match("item:(%d+)")
+                    distinct=id and other and id~=other
+                end
                 local proposed,wait,why=item(link,cache.class,cache.level,weights,info,slot,spec,distinct)
                 if not proposed then return nil,wait,why or not wait and "unsupported drop" end
                 local current,oldWait,oldWhy=item(old,cache.class,cache.level,weights,info,slot,spec,distinct)
                 if not current then return nil,oldWait,oldWhy or not oldWait and "unsupported equipped item" end
-                if current.loc~=proposed.loc and not (proposed.slots[1]==5 and current.slots[1]==5) then return nil end
+                if not ranged and current.loc~=proposed.loc and not (proposed.slots[1]==5 and current.slots[1]==5) then return nil end
+                if current.uncertainty~=0 or proposed.uncertainty~=0 then
+                    local delta=proposed.score-current.score
+                    local minimum=delta+math.min(0,proposed.uncertainty)-math.max(0,current.uncertainty)
+                    local maximum=delta+math.max(0,proposed.uncertainty)-math.min(0,current.uncertainty)
+                    if minimum<=0 and maximum>=0 then return nil,false,"ambiguous armor bonus" end
+                end
                 if current.score>0 and (not best or proposed.score-current.score>candidate.score-best) then
                     candidate,best=proposed,current.score
                 end

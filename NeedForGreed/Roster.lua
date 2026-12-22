@@ -15,17 +15,125 @@ for _,list in pairs(weapons) do for _,id in ipairs(list) do knownWeapons[id]=tru
 local function plain(v)
     if not (issecretvalue and issecretvalue(v)) then return v end
 end
+function G.weaponAllowed(class,sub)
+    if not weapons[class] or not knownWeapons[sub] then return nil end
+    for _,id in ipairs(weapons[class]) do if id==sub then return true end end
+    return false
+end
 local function incompatible(class,category,sub,loc)
     if not armor[class] or not loc or loc=="" or not sub then return false end
     if category==4 then
         if sub==6 then return class~="PALADIN" and class~="WARRIOR" and class~="SHAMAN" end
         return sub>=1 and sub<=4 and sub>armor[class]
     end
-    if category==2 and knownWeapons[sub] then
-        for _,id in ipairs(weapons[class]) do if id==sub then return false end end
-        return true
-    end
+    if category==2 then return G.weaponAllowed(class,sub)==false end
     return false
+end
+
+-- Presentation only: a missing comparison, an off-spec recommendation or
+-- an unmet level requirement is not evidence that the player cannot equip.
+local function requirement(text,template)
+    local prefix=template and template:match("^(.-)%%s$")
+    if prefix and prefix~="" and text:sub(1,#prefix)==prefix then
+        return text:sub(#prefix+1):gsub("，",","):gsub("、",",")
+    end
+end
+
+-- Reuse the last tooltip for every participant, including 40-player raids.
+-- Never cache an unavailable tooltip, or persist a localized restriction.
+local lastLink,lastAt,lastLocks
+local function locks(link)
+    if lastLink==link and lastAt==time() then return lastLocks end
+    local tip=C_TooltipInfo and C_TooltipInfo.GetHyperlink(link)
+    if not tip or not tip.lines or #tip.lines==0 then return end
+    local info={}
+    local kind=Enum and Enum.TooltipDataUsageRequirementType
+    local types=Enum and Enum.TooltipDataLineType
+    for _,line in ipairs(tip.lines) do
+        if types and types.NestedBlock and line.type==types.NestedBlock then break end
+        if not line.leftText and TooltipUtil and TooltipUtil.SurfaceArgs then TooltipUtil.SurfaceArgs(line) end
+        local text=plain(line.leftText)
+        if type(text)=="string" then
+            text=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+            info.classes=info.classes or requirement(text,ITEM_CLASSES_ALLOWED)
+            info.races=info.races or requirement(text,ITEM_RACES_ALLOWED)
+            if types and kind and kind.Specialization and line.type==types.UsageRequirement
+                and line.requirementType==kind.Specialization then
+                info.specs=requirement(text,ITEM_REQ_SPECIALIZATION)
+            end
+        end
+    end
+    lastLink,lastAt,lastLocks=link,time(),info
+    return info
+end
+
+local function excludes(list,known,key)
+    local allowed={}
+    for label in (list..","):gmatch("%s*(.-)%s*,") do
+        local id=known[label]
+        if not id then return false end
+        allowed[id]=true
+    end
+    -- Faction-wide lists sometimes omit the corresponding Skyborne.
+    if key==95 and allowed[1] and allowed[3] and allowed[4] and allowed[7] then return false end
+    if key==96 and allowed[2] and allowed[5] and allowed[6] and allowed[8] then return false end
+    return not allowed[key]
+end
+
+local function specLocked(list,p)
+    -- Forever exposes one class specialization containing three talent tabs.
+    -- Compare only if both the recorded and required tabs are recognizable.
+    for i=1,GetNumClasses() do
+        local _,class,id=GetClassInfo(i)
+        if class==p.class then
+            local spec=C_SpecializationInfo.GetSpecializationInfo(1,false,false,nil,nil,nil,id)
+            local tree=spec and C_ClassTalents.GetTraitTreeForSpec(spec)
+            local groups=tree and C_Traits.GetGroupDisplayInfoByTreeID(tree)
+            if not groups or #groups~=3 then return false end
+            local known={}
+            for _,g in ipairs(groups) do known[g.displayName]=g.displayName end
+            return known[p.spec] and excludes(list,known,p.spec)
+        end
+    end
+end
+
+local relics={[7]="PALADIN",[8]="DRUID",[9]="SHAMAN"}
+local function blocked(link,p)
+    local lookup=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not lookup then return end
+    local _,_,_,loc,_,category,sub=lookup(link)
+    if not plain(loc) or loc=="" then return end
+    if incompatible(p.class,plain(category),plain(sub),loc) then return true end
+    if loc=="INVTYPE_RELIC" and plain(category)==4 and armor[p.class] and relics[plain(sub)] then
+        return relics[sub]~=p.class
+    end
+    if loc=="INVTYPE_WEAPONOFFHAND" and plain(category)==2 and armor[p.class]
+        and p.class~="HUNTER" and p.class~="ROGUE" and p.class~="WARRIOR" then return true end
+    local info=locks(link)
+    if not info then return end
+    if info.classes and armor[p.class] then
+        local known={}
+        for _,names in pairs({LOCALIZED_CLASS_NAMES_MALE,LOCALIZED_CLASS_NAMES_FEMALE}) do
+            for class,name in pairs(names) do known[name]=class end
+        end
+        if excludes(info.classes,known,p.class) then return true end
+    end
+    if info.races and p.raceID and C_CreatureInfo and C_CreatureInfo.GetRaceInfo then
+        local known={}
+        for _,id in ipairs({1,2,3,4,5,6,7,8,95,96}) do
+            local race=C_CreatureInfo.GetRaceInfo(id)
+            if race and race.raceName then known[race.raceName]=id end
+        end
+        local own=C_CreatureInfo.GetRaceInfo(p.raceID)
+        if own and known[own.raceName]==p.raceID and excludes(info.races,known,p.raceID) then return true end
+    end
+    return info.specs and p.specVerified and p.spec and specLocked(info.specs,p)
+end
+
+function G.cannotEquip(link,p)
+    if p.restricted then return true end
+    local ok,result=pcall(blocked,link,p)
+    return ok and result==true
 end
 
 local function restrictions(d)
@@ -118,11 +226,19 @@ local function record(d,name,m)
     p.guid=p.guid or m.guid
     p.class=p.class or m.class
     p.role=m.role or p.role
+    if not m.raceID and m.unit and m.guid and UnitRace and plain(UnitGUID(m.unit))==m.guid then
+        local read,_,_,id=pcall(UnitRace,m.unit)
+        if read and plain(id) and type(id)=="number" and id>0 then m.raceID=id end
+    end
+    p.raceID=p.raceID or m.raceID
     if type(c)~="table" or type(c.at)~="number" or c.class and p.class and c.class~=p.class then
         trace(m,nil,"no snapshot")
         return
     end
     p.role=roleOf(m,c)
+    -- A days-old primary tree can estimate a score, not prove a spec lock.
+    p.spec=c.spec
+    p.specVerified=c.spec and c.at>=d.at-60 and c.at<=time() or nil
     if m.seen~=c.at then
         m.seen,m.gain=c.at,nil
         if G.estimate then
@@ -139,10 +255,14 @@ local function record(d,name,m)
                     end
                 end)
             end
+            if G.cannotEquip(d.link,p) then
+                m.gain=nil
+                reason=reason and "cannot equip: "..reason or "cannot equip"
+            end
             trace(m,c,not ok and "estimate error" or reason or loading and "item data pending")
         end
     end
-    p.spec,p.gain,p.rebuilt=c.spec,m.gain,nil
+    p.gain,p.rebuilt=m.gain,nil
 end
 
 local function refresh(d,group)
@@ -329,7 +449,7 @@ end
 -- Historical rolls have no equipment links. Only use a GUID-matched
 -- snapshot, never the current party, and mark the result as reconstructed.
 local function recover(d,name,p)
-    if p.gain~=nil or p.restricted then return end
+    if p.gain~=nil or G.cannotEquip(d.link,p) then return end
     local guid=p.guid
     if not guid and d.owner==owner and not p.foreign and NeedForGreedCharacters[name]==owner then
         guid=owner
