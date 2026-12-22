@@ -73,19 +73,56 @@ local function match(d,name,group)
     return group[name]
 end
 
+-- Keep at most five roll summaries on this character. No player names,
+-- GUIDs, item links or chat are saved here or sent through sharing.
+local function startTrace(d,group)
+    local log=NeedForGreedPrefs.bisLog or {}
+    NeedForGreedPrefs.bisLog=log
+    local lines={}
+    log[#log+1]={at=d.at,id=d.link:match("item:(%d+)"),lines=lines}
+    if #log>5 then table.remove(log,1) end
+    for _,m in pairs(group) do
+        m.trace,m.line=lines,#lines+1
+        lines[m.line]="no snapshot"
+    end
+end
+
+local function trace(m,c,reason)
+    local detail=m.guid==owner and "You " or ""
+    detail=detail..(m.class or "?")
+    if c then detail=detail.." "..(c.talents or (c.tree and "tree "..c.tree or "no tree")) end
+    m.trace[m.line]=detail..": "..(G.percent(m) or reason or "no comparison")
+end
+
+function G.bisReport()
+    local api=ForeverLevelingBiS_API
+    local version=type(api)=="table" and type(api.version)=="number" and api.version
+    local log=NeedForGreedPrefs.bisLog
+    local entry=log and log[#log]
+    local status=entry and ("#"..(entry.id or "?").."  "..date("%H:%M:%S",entry.at)) or "no rolls recorded"
+    DEFAULT_CHAT_FRAME:AddMessage("NFG BiS · "..(version and "API "..version or "unavailable").." · "
+        ..(scan and status or "inspection unavailable"))
+    if entry then
+        for _,line in ipairs(entry.lines) do DEFAULT_CHAT_FRAME:AddMessage(line) end
+    end
+end
+
 local function record(d,name,m)
     local ok,c=pcall(scan.get,m.guid)
-    if not ok then G.inspectFailed=true; return end
+    if not ok then G.inspectFailed=true; trace(m,nil,"inspect API error"); return end
     local p=d.players[name] or m
     p.guid=p.guid or m.guid
     p.class=p.class or m.class
     p.role=m.role or p.role
-    if type(c)~="table" or type(c.at)~="number" or c.class and p.class and c.class~=p.class then return end
+    if type(c)~="table" or type(c.at)~="number" or c.class and p.class and c.class~=p.class then
+        trace(m,nil,"no snapshot")
+        return
+    end
     p.role=roleOf(m,c)
     if m.seen~=c.at then
         m.seen,m.gain=c.at,nil
         if G.estimate then
-            local ok,n,loading=pcall(G.estimate,d.link,c,m.guid==owner)
+            local ok,n,loading,reason=pcall(G.estimate,d.link,c,m.guid==owner)
             if ok and type(n)=="number" and n==n and math.abs(n)<100000 then
                 m.gain=n
             elseif ok and loading and (m.attempt or 0)<3 then
@@ -98,6 +135,7 @@ local function record(d,name,m)
                     end
                 end)
             end
+            trace(m,c,not ok and "estimate error" or reason or loading and "item data pending")
         end
     end
     p.spec,p.gain=c.spec,m.gain
@@ -262,6 +300,7 @@ local function watch(d)
     if first and scan and not d.frozen and d.owner==owner and time()-d.at<12 and GetNumGroupMembers()>0 then
         group=members()
         live[d]=group
+        startTrace(d,group)
     end
     if group then
         refresh(d,group)

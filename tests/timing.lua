@@ -95,6 +95,7 @@ ForeverDungeonJournal_NS={RunLog={Current=function() return {id=7,map=36,created
     firstKill=created,kills={},completed=false} end}}
 fire("PARTY_KILL")
 local v1=sim.G.currentVisit
+NeedForGreedVisits[v1].serverStarted=nil -- legacy identified visit
 after(60)
 enter(nil)
 after(5)
@@ -106,3 +107,142 @@ fire("BOSS_KILL",8)
 assert(sim.G.currentVisit~=v1 and NeedForGreedVisits[sim.G.currentVisit].finalKill==sim.clock)
 ForeverDungeonJournal_NS=nil
 print("PASS guarded kill clock, repair, ghost, failed reset, repeat boss and localized reset confirmation")
+
+-- A server/local offset can change across reload. The saved journal identity
+-- proves this is the same visit even when the newly converted start predates it.
+sim.owner="Player-01"
+sim.kind,sim.zone,sim.map,sim.difficulty,sim.ghost="party","The Drowned City",2970,0,false
+sim.clock=1797947677
+GetServerTime=function() return 1797948019 end
+NeedForGreedDB={}
+NeedForGreedVisits={{owner=sim.owner,name="Iris-Forever",place=sim.zone,map=2970,difficulty=0,
+    started=1797947207,firstKill=1797947501,logID=20,logCreated=1797947500}}
+NeedForGreedPrefs.dungeon={place=sim.zone,map=2970,difficulty=0,first=1,started=1797947207,visit=1}
+local run={map=2970,id=20,created=1797947500,firstKill=1797947500,firstTrash=1797947500,kills={}}
+ForeverDungeonJournal_NS={RunLog={Current=function() return run end}}
+sim.load()
+assert(#NeedForGreedVisits==1 and sim.G.currentVisit==1,"reload duplicated matching visit")
+assert(NeedForGreedVisits[1].firstKill==1797947158,"reload failed to restore server-clock elapsed time")
+SlashCmdList.NEEDFORGREED("dungeons")
+assert(currentRow().detail:find("00:08:39",1,true),currentRow().detail)
+-- Exact identity, not a nearby timestamp or a reused numeric ID, grants the
+-- clock-offset exception. A stale or malformed run must not overwrite a visit.
+local restored=NeedForGreedVisits[1]
+run={map=2970,id=20,created=1797947499,firstKill=1797947499,kills={}}
+fire("PARTY_KILL")
+assert(restored.logCreated==1797947500 and restored.firstKill==1797947158)
+run={map=2970,id=20,created=1797947500,firstKill=1797947500,startedAt="bad",kills={}}
+fire("PARTY_KILL")
+assert(restored.firstKill==1797947158)
+run={map=2970,id=20,created=1797947500,firstKill=1797947500,startedAt=1797947490,kills={}}
+fire("PARTY_KILL")
+assert(restored.firstKill==1797947158,"start predating run creation accepted")
+-- FDJ Speed prefers startedAt, then firstTrash, then firstKill.
+run={map=2970,id=20,created=1797947500,startedAt=1797947505,firstTrash=1797947510,
+    firstKill=1797947515,kills={{t=1797947700,b="Final",f=1}},completed=true,finalKill=1797947750}
+fire("PARTY_KILL")
+assert(restored.firstKill==1797947163 and restored.finalKill==1797947358,
+    "wrong FDJ start or marked final boss")
+
+-- Do not attach an old journal from before a newly created visit, and save
+-- the identity even when the previously persisted firstKill is unchanged.
+NeedForGreedDB={}
+NeedForGreedVisits={{owner=sim.owner,name="Iris-Forever",place=sim.zone,map=2970,difficulty=0,
+    started=1797947600,serverStarted=1797947942,firstKill=1797947670}}
+NeedForGreedPrefs.dungeon={place=sim.zone,map=2970,difficulty=0,first=1,started=1797947600,visit=1}
+run={map=2970,id=31,created=1797947500,firstKill=1797947500,kills={}}
+sim.load()
+assert(not NeedForGreedVisits[1].logID and NeedForGreedVisits[1].firstKill==1797947670)
+run={map=2970,id=32,created=1797948012,firstKill=1797948012,kills={}}
+fire("PARTY_KILL")
+assert(NeedForGreedVisits[1].logID==32 and NeedForGreedVisits[1].logCreated==1797948012)
+print("PASS reload offset, identity guards, start priority and marked final boss")
+-- Account-wide visits must never be updated from another character's journal.
+local old=NeedForGreedVisits[1]
+sim.owner="Player-02"
+run={map=2970,id=32,created=1797948012,firstKill=1797948012,kills={}}
+sim.load()
+assert(sim.G.currentVisit~=1 and old.owner=="Player-01" and old.logID==32)
+run={map=2970,id=33,created=1797948013,firstKill=1797948013,kills={}}
+fire("PARTY_KILL")
+assert(old.logID==32,"another character's visit was modified")
+
+-- A shifted offset must not make a pre-entry journal look newer than the visit.
+sim.owner="Player-01"
+sim.clock=1797947919
+GetServerTime=function() return 1797948019 end
+NeedForGreedVisits={{owner=sim.owner,name="Iris-Forever",place=sim.zone,map=2970,difficulty=0,
+    started=1797947600,serverStarted=1797947942}}
+NeedForGreedPrefs.dungeon={place=sim.zone,map=2970,difficulty=0,first=1,started=1797947600,visit=1}
+run={map=2970,id=55,created=1797947900,firstKill=1797947900,kills={}}
+sim.load()
+assert(not NeedForGreedVisits[1].logID,"old run attached after clock offset changed")
+NeedForGreedVisits[1].serverStarted=nil
+run={map=2970,id=56,created=1797948000,firstKill=1797948000,kills={}}
+fire("PARTY_KILL")
+assert(not NeedForGreedVisits[1].logID,"unidentified legacy visit guessed a run")
+print("PASS changed-offset stale run and unidentified legacy fallback")
+-- First observed journal after an unobserved exit/return is ambiguous: it
+-- might be the first kill of the same run, so do not invent a split.
+sim.clock=1797947919
+NeedForGreedVisits={{owner=sim.owner,name="Iris-Forever",place=sim.zone,map=2970,difficulty=0,
+    started=1797947600,serverStarted=1797947942}}
+NeedForGreedPrefs.dungeon={place=sim.zone,map=2970,difficulty=0,first=1,started=1797947600,visit=1}
+ForeverDungeonJournal_NS=nil
+sim.load()
+enter(nil)
+after(1)
+sim.kind,sim.zone,sim.map="party","The Drowned City",2970
+fire("PLAYER_ENTERING_WORLD",false,false)
+run={map=2970,id=57,created=1797948019,firstKill=1797948019,kills={}}
+ForeverDungeonJournal_NS={RunLog={Current=function() return run end}}
+fire("PARTY_KILL")
+assert(sim.G.currentVisit==1 and #NeedForGreedVisits==1 and NeedForGreedVisits[1].logID==57)
+print("PASS ambiguous first observation does not invent a reset")
+
+-- Reproduce the reported row at 17:00:19. The Ledger has only seen 176
+-- seconds, but FDJ restored a live run seen just before /reload.
+sim.clock=1797947843
+GetServerTime=function() return sim.clock end
+NeedForGreedVisits={}
+NeedForGreedPrefs.dungeon=nil
+run={map=2970,id=20,created=1797947500,firstKill=1797947500,firstTrash=1797947500,
+    lastSeen=1797947830,kills={{t=1797947697,b="Boss"}}}
+sim.load()
+fire("PLAYER_ENTERING_WORLD",false,true)
+sim.clock=1797948019
+SlashCmdList.NEEDFORGREED("dungeons")
+assert(currentRow().detail:find("00:08:39",1,true),currentRow().detail)
+assert(NeedForGreedVisits[1].started==1797947843,"FDJ duration changed loot attribution")
+-- Do not resume the previous run on an ordinary zone-in, after a long
+-- absence, or from a closed/outside run even on the same map.
+for _,why in ipairs({"normal","old","closed","outside","other map"}) do
+    NeedForGreedVisits={}
+    NeedForGreedPrefs.dungeon=nil
+    run.lastSeen=sim.clock-(why=="old" and 600 or 12)
+    run.closed=why=="closed"
+    run.outside=why=="outside" and {} or nil
+    run.map=why=="other map" and 36 or 2970
+    sim.load()
+    fire("PLAYER_ENTERING_WORLD",false,why~="normal")
+    assert(not NeedForGreedVisits[1].logID,why)
+end
+print("PASS 8:39 vs 2:56 and same-map reload exclusions")
+
+-- First trash can be later than a boss. It must not turn an earlier
+-- journal into a fresh run just because it falls inside the new visit.
+NeedForGreedVisits={}
+NeedForGreedPrefs.dungeon=nil
+run={map=2970,id=61,created=sim.clock-300,firstKill=sim.clock-295,firstTrash=sim.clock,kills={}}
+sim.load()
+assert(not NeedForGreedVisits[1].logID,"old run with late trash attached on zone-in")
+-- A pending return from the previous build only has a local timestamp.
+local prior=NeedForGreedVisits[1]
+prior.logID,prior.logCreated,prior.firstKill=61,sim.clock-300,sim.clock-295
+after(80)
+NeedForGreedPrefs.dungeon.back={at=sim.clock,left=sim.clock-30,first=1}
+run={map=2970,id=62,created=sim.clock,firstKill=sim.clock,kills={}}
+sim.load()
+assert(sim.G.currentVisit==2 and prior.logID==61 and NeedForGreedVisits[2].logID==62,
+    "pre-upgrade return kept previous run")
+print("PASS first trash after entry and pre-upgrade pending returns")

@@ -28,6 +28,11 @@ off-spec guesses. Ambiguous comparisons, unknown items, effects that cannot
 be priced and missing data may leave a blank. Old drops never acquire a
 percentage from someone's current gear.
 
+Type **/nfg bis** for a private diagnostic summary of the latest roll:
+the BiS API version, talent reads and reasons for any missing scores.
+Only the last five summaries are retained per character. They contain no
+player names or GUIDs and are never shared.
+
 A **red circled exclamation mark** appears before the winner if their class
 cannot use the item they rolled Need on, or a successful check found it
 unequipped. Hover to see individual flags, even during a roll or when the
@@ -105,7 +110,7 @@ per session in Settings. Older SwicUI builds still support the basic journal.
 * **Dungeons** — type **/nfg dungeons** to see the current visit first,
   then past visits. Each shows its date, local time range and elapsed
   hours:minutes:seconds. With optional [DungeonJournal](https://www.curseforge.com/wow/addons/dungeonjournal)
-  the clock uses its first kill and marked final boss. Hover to check the
+  the clock uses its run start and marked final boss. Hover to check the
   source. When that data is unavailable, the clock uses entry through the
   dungeon finder completion signal or exit. Select a visit to browse its
   drops, newest first. Click a drop to inspect each roll; Back restores the list.

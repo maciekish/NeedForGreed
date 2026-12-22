@@ -204,7 +204,8 @@ local function visitRow(v,index)
         end
     end
     local total = L(v.count==1 and "%d drop" or "%d drops",v.count)
-    local source = record and (record.finalKill and L("DungeonJournal: first kill to final boss")
+    local source = record and (record.journalStart and (record.finalKill or current and not record.completed) and "DungeonJournal"
+        or record.finalKill and L("DungeonJournal: first kill to final boss")
         or current and record.firstKill and not record.completed and L("DungeonJournal: since first kill")
         or L("Zone timing")) or nil
     return {key="visit"..index,visit=v,label=v.place,name=fit(v.place,256,"name"),detail=fit(when,280,"detail"),
@@ -1406,6 +1407,7 @@ function G.login(history,home)
     if not used then SLASH_NEEDFORGREED2 = "/nfg" end
     SlashCmdList.NEEDFORGREED = function(text)
         local cmd = (text or ""):lower():match("^%s*(.-)%s*$")
+        if cmd=="bis" then return G.bisReport() end
         open(({settings=2, players="Players", lifetime="Lifetime", dungeons="Dungeons", wins="Wins", ledger="Ledger", journal="Ledger"})[cmd])
     end
 end

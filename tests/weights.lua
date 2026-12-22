@@ -55,6 +55,8 @@ assert(G.estimate("new",cache,true)==50)
 ForeverLevelingBiS_API.GetSpecLines=function() return {{compare="worn",spec="fire"}} end
 assert(G.estimate("new",cache,true)==50)
 ForeverLevelingBiS_API.GetSpecLines=function() return {{compare="worn",spec="frost"}} end
+ForeverLevelingBiS_API.GetGain=function() return nil,false end
+assert(G.estimate("new",cache,true)==nil,"BiS declined the comparison")
 ForeverLevelingBiS_API.GetGain=function() return nil,true end
 value,loading=G.estimate("new",cache,true); assert(value==nil and loading==true)
 ForeverLevelingBiS_API=nil; assert(G.estimate("new",cache,false)==nil)

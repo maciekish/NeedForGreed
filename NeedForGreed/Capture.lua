@@ -501,6 +501,7 @@ end
 -- DungeonJournal 3.0.14 exposes RunLog.Current/Runs. Never hook its
 -- functions, mutate its data, or assume a later release kept this shape.
 -- Its finalKill can mean *all* required encounters; prefer the marked boss.
+local resumedVisit
 local function readTiming(v)
     local api = ForeverDungeonJournal_NS.RunLog
     local run = api.Current()
@@ -510,10 +511,26 @@ local function readTiming(v)
         end
     end
     if type(run)~="table" or run.test or type(run.map)~="number" or run.map~=v.map
-        or type(run.created)~="number" or type(run.id)~="number" or type(run.kills)~="table" then return end
+        or type(run.created)~="number" or run.created<=0 or type(run.id)~="number"
+        or run.id<=0 or run.id~=run.id or run.id==math.huge or type(run.kills)~="table" then return end
     local skew = GetServerTime and time()-GetServerTime() or 0
-    local first = run.firstKill
-    if type(first)~="number" or first~=first or first+skew<v.started-2 or first+skew>time()+2 then return end
+    local first = run.startedAt or run.firstTrash or run.firstKill
+    local same = v.logID==run.id and v.logCreated==run.created
+    -- A fresh local visit can start later than an active journal on /reload.
+    -- FDJ records lastSeen as the UI leaves the world. Only the live, recently
+    -- saved run can supply a missing origin; never move the loot boundary.
+    local resumed = v==resumedVisit and not v.logID and not v.left and not v.completed
+        and not run.completed and not run.closed and not run.outside and not run.endedAt
+        and type(run.lastSeen)=="number" and type(first)=="number" and run.lastSeen>=first
+        and run.lastSeen<=time()-skew+2 and time()-skew-run.lastSeen<=90
+    local boundary = v.serverStarted
+    if not same and v.logID and dungeon and dungeon.back and v==NeedForGreedVisits[G.currentVisit] then
+        boundary = dungeon.back.serverAt
+    end
+    if run.created~=run.created or run.created+skew>time()+2 or type(first)~="number"
+        or first~=first or first<=0 or first<run.created-2 or first+skew>time()+2
+        or (not same and not resumed and (type(boundary)~="number" or boundary~=boundary
+            or boundary<=0 or boundary+skew>time()+2 or run.created<boundary or first<boundary)) then return end
     local last
     for i=#run.kills,1,-1 do
         local k=run.kills[i]
@@ -521,7 +538,7 @@ local function readTiming(v)
     end
     if not last and run.completed==true then last=run.finalKill end
     if last and (type(last)~="number" or last<first or last~=last or last+skew>time()+2) then return end
-    return run.id,run.created,first+skew,last and last+skew
+    return run.id,run.created,first+skew,last and last+skew,first,first~=run.firstKill
 end
 
 local function splitReturn(v)
@@ -530,7 +547,7 @@ local function splitReturn(v)
     local before = dungeon.visit
     v.left = back.left
     local id = #NeedForGreedVisits+1
-    NeedForGreedVisits[id] = {owner=owner,name=v.name,place=v.place,started=back.at,map=v.map,difficulty=v.difficulty}
+    NeedForGreedVisits[id] = {owner=owner,name=v.name,place=v.place,started=back.at,serverStarted=back.serverAt,map=v.map,difficulty=v.difficulty}
     dungeon.first,dungeon.started,dungeon.visit,dungeon.back = back.first,back.at,id,nil
     G.currentVisit = id
     for i=dungeon.first,#NeedForGreedDB do
@@ -542,15 +559,17 @@ local function splitReturn(v)
 end
 
 local function syncTiming(v)
-    if not v or not ForeverDungeonJournal_NS or v.finalKill then return end
-    local ok,id,created,first,last = pcall(readTiming,v)
+    if not v or v.owner~=owner or not ForeverDungeonJournal_NS or v.finalKill then return end
+    local ok,id,created,first,last,serverFirst,customStart = pcall(readTiming,v)
     if not ok then G.timingFailed=true; return end
     if not id then return end
     if v.logID and (v.logID~=id or v.logCreated~=created) then
-        if not dungeon or not dungeon.back or first<dungeon.back.at or v~=NeedForGreedVisits[G.currentVisit] then return end
+        if not dungeon or not dungeon.back or type(dungeon.back.serverAt)~="number"
+            or serverFirst<dungeon.back.serverAt or v~=NeedForGreedVisits[G.currentVisit] then return end
         v = splitReturn(v)
     end
-    if v.firstKill==first and v.finalKill==last then return end
+    v.journalStart=customStart or nil
+    if v.logID==id and v.logCreated==created and v.firstKill==first and v.finalKill==last then return end
     v.logID,v.logCreated,v.firstKill,v.finalKill = id,created,first,last
     if last then G.endChecks() end
     G.changed()
@@ -597,21 +616,24 @@ local function enterWorld(reload)
     local prefs = NeedForGreedPrefs
     local previous = prefs.dungeon and NeedForGreedVisits[prefs.dungeon.visit]
     if dungeon then syncTiming(previous) end
-    dungeon, G.currentVisit = nil, nil
+    dungeon, G.currentVisit, resumedVisit = nil, nil, nil
     if (kind=="party" or kind=="raid") and place and place~="" then
         dungeon = prefs.dungeon
+        local newDungeon
         if previous and previous.left and not previous.ghostAt and
             (previous.completed or previous.finalKill or time()-previous.left>30*60) then dungeon=nil end
         if not dungeon or dungeon.place~=place or dungeon.map~=map or dungeon.difficulty~=difficulty then
             dungeon = {place=place,map=map,difficulty=difficulty,first=#NeedForGreedDB+1,started=time()}
             prefs.dungeon = dungeon
+            newDungeon = true
         end
         local visits = NeedForGreedVisits
         local record = visits[dungeon.visit]
         if not record or record.owner~=owner or record.started~=dungeon.started or record.place~=place then
             dungeon.visit = #visits+1
             visits[dungeon.visit] = {owner=owner, name=fullName(UnitName("player")),place=place,
-                started=dungeon.started, map=map, difficulty=difficulty}
+                started=dungeon.started, serverStarted=newDungeon and (GetServerTime and GetServerTime() or time()) or nil,
+                map=map, difficulty=difficulty}
             -- Upgrade the one pre-visit run with a known first index.
             for i=dungeon.first,#NeedForGreedDB do
                 local d = NeedForGreedDB[i]
@@ -621,11 +643,19 @@ local function enterWorld(reload)
             end
         end
         local activeVisit=visits[dungeon.visit]
+        -- Before server boundaries were recorded, returns had only a
+        -- local timestamp. Convert it once, retaining the old loot index.
+        local back=dungeon.back
+        if back and not back.serverAt and type(back.at)=="number" then
+            back.serverAt=back.at+(GetServerTime and GetServerTime()-time() or 0)
+        end
         if activeVisit.left and not activeVisit.ghostAt and not dungeon.back then
-            dungeon.back = {at=time(),left=activeVisit.left,first=#NeedForGreedDB+1}
+            dungeon.back = {at=time(),serverAt=GetServerTime and GetServerTime() or time(),
+                left=activeVisit.left,first=#NeedForGreedDB+1}
         end
         activeVisit.left, activeVisit.ghostAt = nil,nil
         G.currentVisit = dungeon.visit
+        if reload then resumedVisit=activeVisit end
         afterJournal()
     elseif previous and previous.owner==owner then
         if UnitIsGhost("player") then previous.ghostAt = previous.ghostAt or time()

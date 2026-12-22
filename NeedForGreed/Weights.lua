@@ -101,9 +101,10 @@ local function item(link, class, level, weights, info, hand)
     local name, _, _, _, required, _, _, _, loc = getInfo(link)
     if not known(name) or not known(required) or not known(loc) then return nil end
     if not name then return nil,true end
-    if not clean(loc,"string") or not number(required) or required>level then return nil end
+    if not clean(loc,"string") or not number(required) then return nil,false,"item info" end
+    if required>level then return nil,false,"level too low" end
     local group=slots[loc]
-    if not group then return nil end
+    if not group then return nil,false,"unsupported slot" end
     local _, _, _, _, _, classID, subclass = instant(link)
     if not number(classID) or not number(subclass) then return nil end
     local weapon=classID==2
@@ -122,10 +123,10 @@ local function item(link, class, level, weights, info, hand)
         local max=armor[class]
         if not max then return nil end
         if level<40 and (class=="WARRIOR" or class=="PALADIN" or class=="HUNTER" or class=="SHAMAN") then max=max-1 end
-        if subclass~=0 and (subclass<1 or subclass>max) then return nil end
+        if subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
     else return nil end
     local ok, loading=eligible(link,class,loc=="INVTYPE_FINGER" or weapon)
-    if not ok then return nil,loading end
+    if not ok then return nil,loading,not loading and "tooltip or restriction" end
     local raw=getStats(link)
     if not clean(raw,"table") or not next(raw) then return nil,true end
     local score=0
@@ -146,7 +147,7 @@ local function item(link, class, level, weights, info, hand)
             score=score+value*weight
         elseif not key:match("^RESISTANCE[23456]_NAME$") then
             -- Unknown stats may represent a real effect; do not price them as zero.
-            return nil
+            return nil,false,"unsupported stat "..(key:match("^%u[%u_0-9]*$") or "?")
         end
     end
     if weapon then
@@ -211,16 +212,16 @@ end
 
 local function estimate(link, cache, isSelf)
     local api=ForeverLevelingBiS_API
-    if not clean(api,"table") or not number(api.version) or api.version<8 or type(api.GetWeights)~="function" then return nil end
+    if not clean(api,"table") or not number(api.version) or api.version<8 or type(api.GetWeights)~="function" then return nil,false,"BiS API unavailable" end
     if not clean(link,"string") or not clean(cache,"table") or not clean(cache.class,"string") or
         not number(cache.level) or cache.level<1 or not number(cache.tree) or cache.tree%1~=0 or
-        not clean(cache.gear,"table") then return nil end
+        not clean(cache.gear,"table") then return nil,false,"no tree or equipment" end
     local tree=specs[cache.class]
     local spec=tree and tree[cache.tree]
     if cache.class=="DRUID" and cache.tree==2 then
         if cache.role=="TANK" then spec="bear" elseif cache.role=="DAMAGER" then spec="feral" end
     end
-    if not spec then return nil end
+    if not spec then return nil,false,"ambiguous spec" end
     -- Fury and Enhancement have different weights for each weapon setup.
     -- For other specs the documented weights do not depend on setup.
     local setup="twohand"
@@ -248,9 +249,9 @@ local function estimate(link, cache, isSelf)
     local weights,info=api.GetWeights(cache.class,spec,cache.level,setup)
     if not clean(weights,"table") or not clean(info,"table") or not next(weights) then
         G.weightsFailed=true
-        return nil
+        return nil,false,"weights unavailable"
     end
-    if info.profile then return nil end
+    if info.profile then return nil,false,"custom weights" end
     -- Determine the candidate's hand before scoring: generic one-hand weapons
     -- may replace either hand, but only an exactly matching type/location.
     local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -264,7 +265,7 @@ local function estimate(link, cache, isSelf)
     if not number(classID) or not number(subclass) then return nil end
     if not clean(loc,"string") then return nil,true end
     local group=slots[loc]
-    if not group then return nil end
+    if not group then return nil,false,"unsupported slot" end
     local candidate,best,oldLink
     for _,slot in ipairs(group) do
         local old=cache.gear[slot]
@@ -275,18 +276,18 @@ local function estimate(link, cache, isSelf)
             local _,_,_,oldLoc,_,oldClass,oldSubclass=instant(old)
             if not clean(oldLoc,"string") or not number(oldClass) or not number(oldSubclass) then return nil,true end
             if classID~=2 or (oldClass==2 and oldSubclass==subclass and oldLoc==loc) then
-                local proposed,wait=item(link,cache.class,cache.level,weights,info,slot)
-                if not proposed then return nil,wait end
-                local current,oldWait=item(old,cache.class,cache.level,weights,info,slot)
-                if not current then return nil,oldWait end
+                local proposed,wait,why=item(link,cache.class,cache.level,weights,info,slot)
+                if not proposed then return nil,wait,why or not wait and "unsupported drop" end
+                local current,oldWait,oldWhy=item(old,cache.class,cache.level,weights,info,slot)
+                if not current then return nil,oldWait,oldWhy or not oldWait and "unsupported equipped item" end
                 if current.loc~=proposed.loc and not (proposed.slots[1]==5 and current.slots[1]==5) then return nil end
                 if current.score>0 and (not best or proposed.score-current.score>candidate.score-best) then
                     candidate,best,oldLink=proposed,current.score,old
                 end
             end
-        elseif classID~=2 then return nil end
+        elseif classID~=2 then return nil,false,"empty or unreadable slot" end
     end
-    if not candidate or not number(best) or not number(candidate.score) then return nil end
+    if not candidate or not number(best) or not number(candidate.score) then return nil,false,"no comparable baseline" end
     if isSelf and not candidate.weapon and #candidate.slots==1 and type(api.GetGain)=="function" and type(api.ScoreItem)=="function" and type(api.GetSpecLines)=="function" then
         local lines=api.GetSpecLines()
         if clean(lines,"table") and clean(lines[1],"table") and lines[1].compare=="worn" and lines[1].spec==spec then
@@ -295,7 +296,7 @@ local function estimate(link, cache, isSelf)
             local base,waitBase=api.ScoreItem(oldLink)
             if waitBase then return nil,true end
             if number(gain) and number(base) and base>0 then return 100*gain/base end
-            return nil
+            return nil,false,"no worn comparison"
         end
     end
     if best<=0 then return nil end
@@ -304,8 +305,8 @@ end
 
 -- Protected values and partially loaded client data must never break tooltips.
 function G.estimate(link, cache, isSelf)
-    local ok,value,loading=pcall(estimate,link,cache,isSelf)
-    if ok then return value,loading end
+    local ok,value,loading,reason=pcall(estimate,link,cache,isSelf)
+    if ok then return value,loading,reason end
     G.weightsFailed=true
-    return nil
+    return nil,false,"BiS or item API error"
 end
