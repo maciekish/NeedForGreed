@@ -3,7 +3,7 @@
 -- item data, comparison API and tooltip verdict in an isolated Lua process.
 local root=assert(os.getenv("FOREVER_BIS_DIR"),"Set FOREVER_BIS_DIR to the addon folder").."/"
 local ns, main, nfg = {}, "ForeverLevelingBiS", {}
-local gear = {[11]=1156,[12]=6748,[16]=16886,[17]=7683}
+local gear = {[10]=4107,[11]=1156,[12]=6748,[16]=16886,[17]=7683}
 local frames = {}
 function CreateFrame()
     local f = {}
@@ -32,7 +32,7 @@ time=os.time
 date=os.date
 DEFAULT_CHAT_FRAME={AddMessage=function() end}
 local function id(link) return type(link)=="number" and link or tonumber(link:match("item:(%d+)")) end
-local locs = {[11]="INVTYPE_FINGER",[13]="INVTYPE_WEAPON",[21]="INVTYPE_WEAPONMAINHAND"}
+local locs = {[10]="INVTYPE_HAND",[11]="INVTYPE_FINGER",[13]="INVTYPE_WEAPON",[21]="INVTYPE_WEAPONMAINHAND"}
 C_Item={}
 function C_Item.GetItemInfo(link)
     local it=assert(ns.Items[id(link)],link)
@@ -85,7 +85,7 @@ assert(loadfile("NeedForGreed/Weights.lua"))("NeedForGreed",nfg)
 local function compare(itemID,profile)
     local link="|cnIQ3:|Hitem:"..itemID.."::::::::37:1485::1::1:28:4522:::::|h["..ns.Items[itemID].name.."]|h|r"
     local tip=ns.Tooltip.Verdict(itemID,link,ns.GetPlayer(),true)
-    local expected=100*tip.delta/tip.best.base
+    local expected=100*tip.delta/(tip.best or tip).base
     for _,historical in ipairs({false,true}) do
         local value,waiting,reason=nfg.estimate(link,cache,true,historical)
         assert(not waiting and value and math.abs(value-expected)<1e-7,
@@ -104,6 +104,8 @@ local _,info=api.GetWeights("HUNTER","marksmanship",37,"dualwield")
 assert(info.profile and info.source==api.GetSpecLines()[1].weights)
 compare(274614,"custom")
 compare(274603,"custom")
+compare(274610,"custom")
+compare(274598,"custom")
 assert(not nfg.estimate(ns.ItemLink(274614),cache,false),"personal profile applied to a peer")
 
 -- A second copy of a non-Unique ring competes with the other slot.

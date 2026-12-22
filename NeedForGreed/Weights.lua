@@ -15,6 +15,7 @@ local slots = {
     INVTYPE_WAIST={6}, INVTYPE_LEGS={7}, INVTYPE_FEET={8}, INVTYPE_WRIST={9}, INVTYPE_HAND={10},
     INVTYPE_FINGER={11,12}, INVTYPE_CLOAK={15},
     INVTYPE_WEAPON={16,17}, INVTYPE_WEAPONMAINHAND={16}, INVTYPE_WEAPONOFFHAND={17},
+    INVTYPE_SHIELD={17}, INVTYPE_HOLDABLE={17},
     INVTYPE_2HWEAPON={16}, INVTYPE_RANGED={18}, INVTYPE_RANGEDRIGHT={18}, INVTYPE_THROWN={18},
 }
 local armor = { WARRIOR=4, PALADIN=4, HUNTER=3, SHAMAN=3, ROGUE=2, DRUID=2, PRIEST=1, MAGE=1, WARLOCK=1 }
@@ -225,7 +226,7 @@ local function item(link, class, level, weights, info, hand, spec, distinctRings
         if not number(typeScore) then return nil end
         score=score+math.max(0,dps*dw+speedScore+typeScore)
     end
-    return {score=score,slots=group,loc=loc,weapon=weapon,subclass=subclass}
+    return {score=score,slots=group,loc=loc}
 end
 
 local function wornChange(api,link,oldLink,offLink)
@@ -286,37 +287,27 @@ local function estimate(link, cache, isSelf, historical)
     if not spec then return nil,false,"ambiguous spec" end
     -- BiS can share a profile across setups, but its worn comparison
     -- still depends on which weapons the character is using.
+    local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not instant then return nil end
+    local live=isSelf and not historical
+    local off=equipped(cache,live,17)
     local setup="twohand"
-    if (cache.class=="WARRIOR" and spec=="fury") or (cache.class=="SHAMAN" and spec=="enhancement") then
-        local main=cache.gear[16]
-        local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-        if not clean(main,"string") or not instant then return nil end
+    if clean(off,"string") then
+        local _,_,_,offLoc,_,offClass=instant(off)
+        if not clean(offLoc,"string") then return nil,true end
+        if offLoc=="INVTYPE_WEAPON" or offLoc=="INVTYPE_WEAPONOFFHAND" then
+            if not number(offClass) or offClass~=2 then return nil,true end
+            setup="dualwield"
+        elseif offLoc=="INVTYPE_SHIELD" or offLoc=="INVTYPE_HOLDABLE" then
+            -- BiS calls both items "held" for casters, even a shield.
+            setup=(spec=="protection" or spec=="enhancement") and "shield" or "held"
+        end
+    elseif spec=="fury" or spec=="enhancement" then
+        local main=equipped(cache,live,16)
+        if not clean(main,"string") then return nil end
         local _,_,_,mainLoc=instant(main)
         if not clean(mainLoc,"string") then return nil,true end
-        if mainLoc~="INVTYPE_2HWEAPON" then
-            local off=cache.gear[17]
-            if not clean(off,"string") then return nil end
-            local _,_,_,offLoc=instant(off)
-            if not clean(offLoc,"string") then return nil,true end
-            if spec=="fury" and (offLoc=="INVTYPE_WEAPON" or offLoc=="INVTYPE_WEAPONOFFHAND") then
-                setup="dualwield"
-            elseif spec=="enhancement" and (offLoc=="INVTYPE_SHIELD" or offLoc=="INVTYPE_HOLDABLE") then
-                setup="shield"
-            else
-                return nil
-            end
-        end
-    end
-    local live=isSelf and not historical
-    local hunterOff=cache.class=="HUNTER" and equipped(cache,live,17)
-    if clean(hunterOff,"string") then
-        local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-        if not instant then return nil end
-        local _,_,_,offLoc,_,offClass=instant(hunterOff)
-        if not clean(offLoc,"string") or not number(offClass) then return nil,true end
-        if offClass==2 and (offLoc=="INVTYPE_WEAPON" or offLoc=="INVTYPE_WEAPONOFFHAND") then
-            setup="dualwield"
-        end
+        if mainLoc~="INVTYPE_2HWEAPON" then return nil end
     end
     -- Supplying setup avoids the API defaulting to the owner's selected setup.
     local weights,info=api.GetWeights(cache.class,spec,cache.level,setup)
@@ -324,10 +315,7 @@ local function estimate(link, cache, isSelf, historical)
         G.weightsFailed=true
         return nil,false,"weights unavailable"
     end
-    -- Determine the candidate's hand before scoring: generic one-hand weapons
-    -- may replace either hand, but only an exactly matching type/location.
-    local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-    if not instant then return nil end
+    -- Determine which equipped slots are needed before scoring.
     local getInfo=C_Item and C_Item.GetItemInfo or GetItemInfo
     if not getInfo then return nil end
     local name=getInfo(link)
@@ -357,14 +345,14 @@ local function estimate(link, cache, isSelf, historical)
         end
     end
     local worn
-    if isSelf and (#group==1 or loc=="INVTYPE_FINGER") and type(api.GetGain)=="function" and type(api.ScoreItem)=="function" and type(api.GetSpecLines)=="function" then
+    if isSelf and type(api.GetGain)=="function" and type(api.ScoreItem)=="function" and type(api.GetSpecLines)=="function" then
         local lines=api.GetSpecLines()
         local line=clean(lines,"table") and lines[1]
         worn=clean(line,"table") and line.compare=="worn" and line.spec==spec and
             (line.setup==nil or line.setup==setup) and
             (not info.profile or clean(info.source,"string") and line.weights==info.source)
     end
-    if info.profile and not worn then return nil,false,"custom weights" end
+    if info.profile and not worn then return nil,false,"no matching personal profile" end
     local distinct
     if loc=="INVTYPE_FINGER" then
         local a,b=equipped(cache,live,11),equipped(cache,live,12)
@@ -381,8 +369,24 @@ local function estimate(link, cache, isSelf, historical)
         end
         distinct=id and left and right
         if worn then return ringChange(api,link,a,b) end
+    elseif worn then
+        -- GetGain checks wearability and chooses the best legal placement.
+        -- Do not run the limited peer stat parser over a personal profile.
+        local hands=group[1]==16 or group[1]==17
+        local old=equipped(cache,live,hands and 16 or group[1])
+        if not clean(old,"string") then return nil,false,"empty or unreadable slot" end
+        if not hands then return wornChange(api,link,old) end
+        -- BiS switches weight sets to judge these swaps, but ScoreItem
+        -- only exposes the current setup's denominator.
+        if (spec=="enhancement" or spec=="fury") and (loc=="INVTYPE_2HWEAPON")~=(setup=="twohand") then
+            return nil,false,"different weapon setup"
+        end
+        if not clean(off,"string") and (not known(off) or off~=nil or group[1]==17) then
+            return nil,false,"empty or unreadable off hand"
+        end
+        return wornChange(api,link,old,off)
     end
-    local candidate,best,oldLink
+    local candidate,best
     for _,slot in ipairs(group) do
         local old=equipped(cache,live,slot)
         if clean(old,"string") then
@@ -391,13 +395,6 @@ local function estimate(link, cache, isSelf, historical)
             if not oldName then return nil,true end
             local _,_,_,oldLoc,_,oldClass,oldSubclass=instant(old)
             if not clean(oldLoc,"string") or not number(oldClass) or not number(oldSubclass) then return nil,true end
-            -- The native scorer knows procs and can compare a main-hand
-            -- weapon with a generic one-hander in that slot. Never apply
-            -- the owner's gain to a peer or a multi-slot replacement.
-            if worn and classID==2 and oldClass==2 and loc=="INVTYPE_WEAPONMAINHAND"
-                and (oldLoc==loc or oldLoc=="INVTYPE_WEAPON") then
-                return wornChange(api,link,old,equipped(cache,live,17))
-            end
             if classID~=2 or (oldClass==2 and oldSubclass==subclass and oldLoc==loc) then
                 local proposed,wait,why=item(link,cache.class,cache.level,weights,info,slot,spec,distinct)
                 if not proposed then return nil,wait,why or not wait and "unsupported drop" end
@@ -405,13 +402,12 @@ local function estimate(link, cache, isSelf, historical)
                 if not current then return nil,oldWait,oldWhy or not oldWait and "unsupported equipped item" end
                 if current.loc~=proposed.loc and not (proposed.slots[1]==5 and current.slots[1]==5) then return nil end
                 if current.score>0 and (not best or proposed.score-current.score>candidate.score-best) then
-                    candidate,best,oldLink=proposed,current.score,old
+                    candidate,best=proposed,current.score
                 end
             end
         elseif classID~=2 then return nil,false,"empty or unreadable slot" end
     end
     if not candidate or not number(best) or not number(candidate.score) then return nil,false,"no comparable baseline" end
-    if worn and not candidate.weapon then return wornChange(api,link,oldLink) end
     if best<=0 then return nil end
     return 100*(candidate.score-best)/best
 end

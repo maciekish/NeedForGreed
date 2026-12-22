@@ -29,9 +29,11 @@ it open, or turn off **Expand on hover** in General.
 With an inspection-capable SwicUI, hover a live choice to see the whole
 group, including undecided players. The role icon uses the assigned role or
 an unambiguous talent role. With optional **Forever Leveling BiS**, a signed
-percentage estimates the change in item score, not DPS. It uses the largest
-talent tree, the public weights and the player's observed equipment. No
-off-spec guesses. Ambiguous comparisons, unknown items, effects that cannot
+percentage estimates the change in item score, not DPS. For your own gear,
+the addon uses BiS's comparison against worn equipment, including a selected
+custom profile that matches your main spec and setup. Teammates use their
+largest talent tree, public weights and observed gear, never your custom
+profile. Ambiguous comparisons, unknown items, effects that cannot
 be priced and missing data may leave a blank. At login, the last ten drops
 retry missing comparisons. Hovering an older drop or previewing a report
 does the same without requesting new inspections. **~** marks scores rebuilt

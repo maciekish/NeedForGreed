@@ -152,6 +152,11 @@ api.ScoreItem=function(link,off)
 end
 assert(G.estimate("new",hunter,true)==50 and setupSeen=="dualwield","wrong Hunter setup")
 assert(G.estimate(saber,hunter,true)==-8 and scored,"include off-hand score in worn pair")
+assert(G.estimate("genericUp",hunter,true)==20,"custom profile: one-handed weapon")
+assert(G.estimate("offup",hunter,true)==20,"custom profile: off-hand upgrade")
+items.new.stats.ITEM_MOD_UNKNOWN_SHORT=5
+assert(G.estimate("new",hunter,true)==50,"custom profile: use BiS for effects outside public weights")
+items.new.stats.ITEM_MOD_UNKNOWN_SHORT=nil
 scored=false
 assert(G.estimate(saber,hunter,false)==nil and not scored,"owner score leaked to another Hunter")
 line.weights="Other"
@@ -187,3 +192,55 @@ assert(G.estimate(saber,hunter,true)==nil)
 api.GetGain=function() error("changed API") end
 assert(G.estimate(saber,hunter,true)==nil)
 print("PASS Hunter profile isolation and main-hand comparison using native worn gain")
+
+-- A selected profile is personal, even for a teammate with the same build.
+items.shield={loc="INVTYPE_SHIELD",sub=6}
+items.focus={loc="INVTYPE_HOLDABLE",sub=0}
+api.GetGain=function() return 10 end
+api.GetWeights=function(class,spec,level,setup)
+    setupSeen=setup
+    return {int=2},{profile=true,source="Test"}
+end
+for _,case in ipairs({
+    {"ROGUE",2,"combat",fist,"dualwield"},
+    {"WARRIOR",2,"fury",fist,"dualwield"},
+    {"WARRIOR",3,"protection","shield","shield"},
+    {"PALADIN",2,"protection","shield","shield"},
+    {"PALADIN",1,"holy","shield","held"},
+    {"SHAMAN",2,"enhancement","shield","shield"},
+    {"MAGE",3,"frost","focus","held"},
+}) do
+    local class,tree,spec,off,setup=unpack(case)
+    local c={class=class,level=37,tree=tree,gear={[1]="old",[16]=outlaw,[17]=off}}
+    line={spec=spec,setup=setup,compare="worn",weights="Test"}
+    assert(G.estimate("new",c,true)==50 and setupSeen==setup,class.." "..spec.." "..setup)
+    assert(not G.estimate("new",c,false),"leaked personal weights")
+end
+items.newShield={loc="INVTYPE_SHIELD",sub=6}
+items.newFocus={loc="INVTYPE_HOLDABLE",sub=0}
+api.ScoreItem=function(link,off)
+    if off then assert(link=="shield" or link=="focus");return 10 end
+    assert(link==outlaw);return 40
+end
+local mage={class="MAGE",tree=3,level=37,gear={[16]=outlaw,[17]="focus"}}
+assert(G.estimate("newFocus",mage,true)==20)
+assert(not G.estimate("newFocus",mage,false))
+line.spec,line.setup="protection","shield"
+local paladin={class="PALADIN",tree=2,level=37,gear={[16]=outlaw,[17]="shield"}}
+assert(G.estimate("newShield",paladin,true)==20)
+paladin.gear[17]=nil
+assert(not G.estimate("newShield",paladin,true))
+-- BiS evaluates a two-hander under the other setup's weights. Its
+-- public API only exposes the equipped score under the current setup.
+items.twohand=weapon(28,"3.20",5,"INVTYPE_2HWEAPON")
+line.spec="enhancement"
+local shaman={class="SHAMAN",tree=2,level=37,gear={[16]=outlaw,[17]="shield"}}
+assert(not G.estimate("twohand",shaman,true),"mixed shield and two-hand weights")
+line.spec,line.setup="fury","dualwield"
+local fury={class="WARRIOR",tree=2,level=37,gear={[16]=outlaw,[17]=fist}}
+api.ScoreItem=function() return 20 end
+assert(not G.estimate("twohand",fury,true),"mixed dual-wield and two-hand weights")
+line.setup="twohand"
+fury.gear[16],fury.gear[17]="twohand",nil
+assert(not G.estimate("genericUp",fury,true),"mixed two-hand and one-hand weights")
+print("PASS selected profiles across dual wield, shields and held off-hands")
