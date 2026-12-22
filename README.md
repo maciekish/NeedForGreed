@@ -38,6 +38,12 @@ Range, combat, manual inspection and the shared one-minute limit may delay
 it. Incomplete gear reads do not create warnings. Rechecks stop on equip,
 departure or detected completion. Trade materials are not flagged.
 
+SwicUI starts looking for nearby group members as soon as you join,
+even outside a dungeon. New rolls prioritize missing or stale snapshots.
+Overlapping rolls share one request per player. The scanner waits at least
+three seconds between requests and a minute before asking for the same
+player again. Open rolls update when new data arrives.
+
 SwicUI keeps successful equipment and talent snapshots by character ID for
 up to a week, account-wide. Equipment and talents stay local. Cached
 comparisons can be stale. The journal keeps the roll-time estimates, not a

@@ -55,6 +55,21 @@ start(4)
 local names=hover()
 assert(#lines==20 and names:find("You"))
 for i=2,40 do assert(names:find("Member"..i.."%f[%D]")) end
+-- A roll can vanish without a result. Release its reservations even
+-- without another roster change or a successful inspection.
+local reserved=0
+for token,r in pairs(sim.requestsByToken) do
+    assert(r.guid~="Player-01" and r.due==sim.clock)
+    reserved=reserved+1
+end
+assert(reserved==39)
+sim.clock=sim.clock+241
+sim.flushSlow()
+assert(not next(sim.requestsByToken))
+sim.inspect.request=function() error("unavailable") end
+local unavailable=start(6)
+assert(sim.G.inspectFailed and sim.G.tooltipRoster(unavailable).players[me])
+sim.G.inspectFailed=nil
 sim.inspect.members=function() error("incompatible service") end
 start(5)
 assert(sim.G.inspectFailed and hover()=="")

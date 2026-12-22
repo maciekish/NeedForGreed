@@ -129,6 +129,45 @@ local function possible(link)
     return positions[plain(select(4,lookup(link)))]
 end
 
+-- Prioritize stale gear once per character across overlapping rolls.
+-- SwicUI owns range checks, combat pauses, retries and the shared cooldown.
+-- Use separate tokens so closing a roll never cancels a winner check.
+local priority={}
+local function cancelPriority(guid)
+    local token=priority[guid]
+    if token then
+        priority[guid]=nil
+        pcall(scan.cancel,token)
+    end
+end
+
+local function release(d)
+    live[d]=nil
+    for guid,token in pairs(priority) do
+        token[d]=nil
+        if not next(token) then cancelPriority(guid) end
+    end
+end
+
+local function reserve(guid,token,due)
+    if pcall(scan.request,token,guid,due) then priority[guid]=token
+    else G.inspectFailed=true end
+end
+
+local function prioritize(d,group)
+    local now=time()
+    for _,m in pairs(group) do
+        local guid=m.guid
+        if guid and guid~=owner then
+            local token=priority[guid]
+            if token then token[d]=true
+            else reserve(guid,{[d]=true},now) end
+        end
+    end
+    -- An abandoned roll may never receive a result or another update.
+    C_Timer.After(241-(now-d.at),function() if live[d] then release(d) end end)
+end
+
 local watches={}
 local function stop(d)
     if d.check and scan then pcall(scan.cancel,d.check) end
@@ -143,6 +182,7 @@ end
 local function trim(group)
     local present={}
     for _,m in pairs(group) do present[m.guid]=true end
+    for guid in pairs(priority) do if not present[guid] then cancelPriority(guid) end end
     for d in pairs(watches) do
         if not present[d.check.guid] or finished(d) then d.checkEnded=true; stop(d) end
     end
@@ -216,17 +256,20 @@ local function confirm(guid,sent,gear)
 end
 
 local function watch(d)
-    for old in pairs(live) do if time()-old.at>240 then live[old]=nil end end
+    for old in pairs(live) do if time()-old.at>240 then release(old) end end
     local group=live[d]
-    if not group and scan and not d.frozen and d.owner==owner and time()-d.at<12 and GetNumGroupMembers()>0 then
+    local first=not group
+    if first and scan and not d.frozen and d.owner==owner and time()-d.at<12 and GetNumGroupMembers()>0 then
         group=members()
         live[d]=group
     end
-    if group then refresh(d,group) end
+    if group then
+        refresh(d,group)
+        if first and not (d.winner or d.allPassed or d.closedAt) then prioritize(d,group) end
+    end
     if d.autoEligible then restrictions(d) end
     if d.winner or d.allPassed then
-        live[d]=nil
-        if group then d.frozen=true end
+        if group then release(d); d.frozen=true end
         -- A later native snapshot may supply (or correct) the winning
         -- choice. Reuse the original deadline without re-scoring the drop.
         if scan and (group or d.checkWinner or d.frozen and d.closedAt and time()-d.closedAt<240) then
@@ -258,7 +301,7 @@ end
 local function update(guid)
     local changed
     for d,group in pairs(live) do
-        if time()-d.at>240 then live[d]=nil
+        if time()-d.at>240 then release(d)
         else
             for _,m in pairs(group) do
                 if m.guid==guid then
@@ -275,6 +318,9 @@ end
 local function inspected(guid,record)
     if type(record)~="table" or type(record.gear)~="table" or type(record.checked)~="number" then return end
     update(guid)
+    -- SwicUI consumes a reservation on success. Reuse its token if a
+    -- roll is still open when the next refresh becomes due.
+    if priority[guid] then reserve(guid,priority[guid],record.checked+60) end
     confirm(guid,record.checked,record.gear)
 end
 
@@ -294,6 +340,6 @@ function G.startRoster(guid)
     local f=CreateFrame("Frame")
     f:RegisterEvent("GROUP_ROSTER_UPDATE")
     f:SetScript("OnEvent",function()
-        if next(watches) then trim(members()) end
+        if next(watches) or next(priority) then trim(members()) end
     end)
 end
