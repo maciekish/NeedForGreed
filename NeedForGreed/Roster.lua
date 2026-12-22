@@ -107,6 +107,10 @@ function G.bisReport()
     end
 end
 
+local function validGain(n)
+    return type(n)=="number" and n==n and math.abs(n)<100000
+end
+
 local function record(d,name,m)
     local ok,c=pcall(scan.get,m.guid)
     if not ok then G.inspectFailed=true; trace(m,nil,"inspect API error"); return end
@@ -123,7 +127,7 @@ local function record(d,name,m)
         m.seen,m.gain=c.at,nil
         if G.estimate then
             local ok,n,loading,reason=pcall(G.estimate,d.link,c,m.guid==owner)
-            if ok and type(n)=="number" and n==n and math.abs(n)<100000 then
+            if ok and validGain(n) then
                 m.gain=n
             elseif ok and loading and (m.attempt or 0)<3 then
                 m.attempt=(m.attempt or 0)+1
@@ -138,7 +142,7 @@ local function record(d,name,m)
             trace(m,c,not ok and "estimate error" or reason or loading and "item data pending")
         end
     end
-    p.spec,p.gain=c.spec,m.gain
+    p.spec,p.gain,p.rebuilt=c.spec,m.gain,nil
 end
 
 local function refresh(d,group)
@@ -322,8 +326,48 @@ function G.watchRoll(d)
     for name,p in pairs(d.players) do G.checkNeed(d,name,p) end
 end
 
+-- Historical rolls have no equipment links. Only use a GUID-matched
+-- snapshot, never the current party, and mark the result as reconstructed.
+local function recover(d,name,p)
+    if p.gain~=nil or p.restricted then return end
+    local guid=p.guid
+    if not guid and d.owner==owner and not p.foreign and NeedForGreedCharacters[name]==owner then
+        guid=owner
+    end
+    if not guid then return end
+    local ok,c=pcall(scan.get,guid)
+    if not ok or type(c)~="table" or type(c.at)~="number" or (p.class and p.class~=c.class)
+        or (p.spec and c.spec~=p.spec) then return end
+    local n,loading=G.estimate(d.link,c,guid==owner,true)
+    if validGain(n) then
+        p.gain,p.rebuilt=n,true
+        return true
+    end
+    return false,loading
+end
+
+-- Tooltips can refresh every second. Coalesce cold-item retries across
+-- readers and avoid repeating unsupported comparisons on each repaint.
+local nextTry=setmetatable({},{__mode="k"})
+local function backfill(d,attempt)
+    if not scan or not ForeverLevelingBiS_API or live[d] or not (d.winner or d.allPassed) then return end
+    if (attempt or 0)==0 and (nextTry[d] or 0)>time() then return end
+    local changed,pending
+    for name,p in pairs(d.players) do
+        local filled,loading=recover(d,name,p)
+        changed,pending=changed or filled,pending or loading
+    end
+    nextTry[d]=time()+15
+    if pending and (attempt or 0)<3 then
+        local retry=(attempt or 0)+1
+        C_Timer.After(retry,function() backfill(d,retry) end)
+    end
+    if changed and attempt then G.changed() end
+end
+
 function G.tooltipRoster(d)
     local group=live[d]
+    if not group then backfill(d) end
     if not group or time()-d.at>240 then return d end
     local players,seen={},{}
     for name,p in pairs(d.players) do
@@ -373,6 +417,18 @@ function G.startRoster(guid)
         return
     end
     scan=api
+    -- Warm the ten drawer entries one at a time. Older history is lazy:
+    -- don't load thousands of items from the server at every login.
+    local i=#NeedForGreedDB
+    local stopAt=math.max(0,i-10)
+    local function warm()
+        if i<=stopAt or not ForeverLevelingBiS_API or InCombatLockdown() then return end
+        local d=NeedForGreedDB[i]
+        if d then backfill(d,0) end
+        i=i-1
+        if i>stopAt then C_Timer.After(.3,warm) end
+    end
+    if i>0 then C_Timer.After(1,warm) end
     for _,d in ipairs(NeedForGreedDB) do
         if d.owner==owner and d.check then pcall(monitor,d,{}) end
     end

@@ -50,13 +50,13 @@ end
 
 -- Inspect the public tooltip for class restrictions and unique-equipped rings.
 -- If tooltip data is unavailable, do not claim the item is wearable.
-local function eligible(link, class, ring)
+local function eligible(link, class, checkUnique, distinctRings)
     if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
     local tip = C_TooltipInfo.GetHyperlink(link)
     if not clean(tip,"table") or not clean(tip.lines,"table") or #tip.lines==0 then return nil,true end
     local template = ITEM_CLASSES_ALLOWED or "Classes: %s"
     local prefix = clean(template,"string") and template:match("^(.-)%%s")
-    if not prefix or prefix=="" or (ring and not clean(ITEM_UNIQUE,"string")) then return nil end
+    if not prefix or prefix=="" or (checkUnique and not clean(ITEM_UNIQUE,"string")) then return nil end
     for _, line in ipairs(tip.lines) do
         if not clean(line,"table") then return nil end
         if not line.leftText and TooltipUtil and TooltipUtil.SurfaceArgs then TooltipUtil.SurfaceArgs(line) end
@@ -80,9 +80,12 @@ local function eligible(link, class, ring)
                 end
                 if not found then return false end
             end
-            -- Unique-equipped can make replacing the lower scoring ring illegal.
-            if ring and ((ITEM_UNIQUE_EQUIPPABLE and text:find(ITEM_UNIQUE_EQUIPPABLE,1,true)) or
-                (ITEM_UNIQUE and text:sub(1,#ITEM_UNIQUE)==ITEM_UNIQUE)) then return false end
+            -- Unique only rules out a copy of the same ring. A named
+            -- limit category can still conflict across different item IDs.
+            if checkUnique and ((ITEM_UNIQUE_EQUIPPABLE and text:find(ITEM_UNIQUE_EQUIPPABLE,1,true)) or
+                text:sub(1,#ITEM_UNIQUE)==ITEM_UNIQUE) then
+                if not distinctRings or text~=ITEM_UNIQUE and text~=ITEM_UNIQUE_EQUIPPABLE then return false end
+            end
         end
     end
     return true
@@ -93,7 +96,19 @@ function G.classLocked(link,class)
     return ok and allowed==false
 end
 
-local function item(link, class, level, weights, info, hand)
+-- Forever can expose flat weapon damage as an equip effect only. The
+-- BiS 1.22 item data lists +2 on Knucklebone; do not count it twice.
+local damageEffects={[274614]=2}
+local function weaponDamage(w,class,spec)
+    local form=class=="DRUID" and (spec=="feral" and 1 or spec=="bear" and 2.5)
+    local value=(w.dps or 0)/(form or w.speedRef or 2.4)+(w.ohDps or 0)/(w.ohSpeedRef or 2.4)
+    if class~="MAGE" and class~="PRIEST" and class~="WARLOCK" then
+        value=value+(w.rangedDps or 0)/(w.rangedSpeedRef or 2.8)
+    end
+    return value
+end
+
+local function item(link, class, level, weights, info, hand, spec, distinctRings)
     local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     local getStats = C_Item and C_Item.GetItemStats or GetItemStats
     local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -123,18 +138,20 @@ local function item(link, class, level, weights, info, hand)
         local max=armor[class]
         if not max then return nil end
         if level<40 and (class=="WARRIOR" or class=="PALADIN" or class=="HUNTER" or class=="SHAMAN") then max=max-1 end
-        if subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
+        if loc~="INVTYPE_FINGER" and subclass~=0 and (subclass<1 or subclass>max) then return nil,false,"armor not usable" end
     else return nil end
-    local ok, loading=eligible(link,class,loc=="INVTYPE_FINGER" or weapon)
+    local ok, loading=eligible(link,class,loc=="INVTYPE_FINGER" or weapon,distinctRings)
     if not ok then return nil,loading,not loading and "tooltip or restriction" end
     local raw=getStats(link)
     if not clean(raw,"table") or not next(raw) then return nil,true end
-    local score=0
+    local score,damage=0,damageEffects[tonumber(link:match("item:(%d+)") or "")]
     for key,value in pairs(raw) do
         if not clean(key,"string") or not number(value) then return nil end
         local pct=percentages[key]
         if weapon and key=="ITEM_MOD_DAMAGE_PER_SECOND_SHORT" then
             -- Priced together with speed below.
+        elseif key=="ITEM_MOD_WEAPON_DAMAGE_SHORT" or key=="ITEM_MOD_DAMAGE_SHORT" then
+            damage=value
         elseif pct then
             if value~=0 and ((pct[1]=="hitPct" and info.hitCaps) or (pct[1]=="expPct" and info.expertiseCaps)) then return nil end
             local weight=weights[pct[1]] or 0
@@ -150,6 +167,7 @@ local function item(link, class, level, weights, info, hand)
             return nil,false,"unsupported stat "..(key:match("^%u[%u_0-9]*$") or "?")
         end
     end
+    if damage then score=score+damage*weaponDamage(weights,class,spec) end
     if weapon then
         local dps=raw.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
         if not number(dps) or dps<=0 then return nil end
@@ -210,14 +228,39 @@ local function item(link, class, level, weights, info, hand)
     return {score=score,slots=group,loc=loc,weapon=weapon,subclass=subclass}
 end
 
-local function wornChange(api,link,oldLink)
+local function wornChange(api,link,oldLink,offLink)
     local gain,wait=api.GetGain(link)
     if wait then return nil,true end
     if not number(gain) then return nil,false,"no worn comparison" end
     local base,waitBase=api.ScoreItem(oldLink)
     if waitBase then return nil,true end
+    -- A weapon gain may include moving the main hand to the off hand.
+    -- BiS expresses that gain relative to the whole equipped pair.
+    if offLink then
+        local off,pending=api.ScoreItem(offLink,true)
+        if pending then return nil,true end
+        if not number(off) or not number(base) then return nil,false,"no off-hand score" end
+        base=base+off
+    end
     if number(base) and base>0 then return 100*gain/base end
     return nil,false,"no worn comparison"
+end
+
+-- BiS may choose either ring. Verify which equipped score actually
+-- accounts for the reported gain; don't guess for caps or set changes.
+local function ringChange(api,link,a,b)
+    local gain,waiting=api.GetGain(link)
+    if waiting then return nil,true end
+    if not number(gain) then return nil,false,"no worn comparison" end
+    local score,wait=api.ScoreItem(link)
+    if wait then return nil,true end
+    if not number(score) then return nil,false,"no ring score" end
+    for _,old in ipairs({a,b}) do
+        local base,pending=api.ScoreItem(old)
+        if pending then return nil,true end
+        if number(base) and base>0 and math.abs(score-gain-base)<.001 then return 100*gain/base end
+    end
+    return nil,false,"ambiguous ring comparison"
 end
 
 -- BiS computes personal gains from live equipment. Use that same
@@ -229,7 +272,7 @@ local function equipped(cache,isSelf,slot)
     return cache.gear[slot]
 end
 
-local function estimate(link, cache, isSelf)
+local function estimate(link, cache, isSelf, historical)
     local api=ForeverLevelingBiS_API
     if not clean(api,"table") or not number(api.version) or api.version<8 or type(api.GetWeights)~="function" then return nil,false,"BiS API unavailable" end
     if not clean(link,"string") or not clean(cache,"table") or not clean(cache.class,"string") or
@@ -241,8 +284,8 @@ local function estimate(link, cache, isSelf)
         if cache.role=="TANK" then spec="bear" elseif cache.role=="DAMAGER" then spec="feral" end
     end
     if not spec then return nil,false,"ambiguous spec" end
-    -- Profiles are keyed by setup even when a spec shares its base weights.
-    -- Don't let an unrelated two-hand profile suppress a dual-wield Hunter.
+    -- BiS can share a profile across setups, but its worn comparison
+    -- still depends on which weapons the character is using.
     local setup="twohand"
     if (cache.class=="WARRIOR" and spec=="fury") or (cache.class=="SHAMAN" and spec=="enhancement") then
         local main=cache.gear[16]
@@ -264,7 +307,8 @@ local function estimate(link, cache, isSelf)
             end
         end
     end
-    local hunterOff=cache.class=="HUNTER" and equipped(cache,isSelf,17)
+    local live=isSelf and not historical
+    local hunterOff=cache.class=="HUNTER" and equipped(cache,live,17)
     if clean(hunterOff,"string") then
         local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
         if not instant then return nil end
@@ -280,7 +324,6 @@ local function estimate(link, cache, isSelf)
         G.weightsFailed=true
         return nil,false,"weights unavailable"
     end
-    if info.profile then return nil,false,"custom weights" end
     -- Determine the candidate's hand before scoring: generic one-hand weapons
     -- may replace either hand, but only an exactly matching type/location.
     local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -295,16 +338,53 @@ local function estimate(link, cache, isSelf)
     if not clean(loc,"string") then return nil,true end
     local group=slots[loc]
     if not group then return nil,false,"unsupported slot" end
+    if historical then
+        -- A later scan may already include the won item. Comparing it
+        -- against itself would manufacture a zero, not recover a score.
+        local id=link:match("item:(%d+)")
+        for _,slot in ipairs(group) do
+            local old=cache.gear[slot]
+            if id and clean(old,"string") and old:match("item:(%d+)")==id then return nil end
+        end
+        -- GetGain reads the live character. Never mix its gain with a
+        -- different saved denominator or weapon setup.
+        if isSelf then
+            isSelf=type(GetInventoryItemLink)=="function" and UnitLevel("player")==cache.level
+                and equipped(cache,true,16)==cache.gear[16] and equipped(cache,true,17)==cache.gear[17]
+            for _,slot in ipairs(group) do
+                if equipped(cache,true,slot)~=cache.gear[slot] then isSelf=false end
+            end
+        end
+    end
     local worn
-    if isSelf and #group==1 and type(api.GetGain)=="function" and type(api.ScoreItem)=="function" and type(api.GetSpecLines)=="function" then
+    if isSelf and (#group==1 or loc=="INVTYPE_FINGER") and type(api.GetGain)=="function" and type(api.ScoreItem)=="function" and type(api.GetSpecLines)=="function" then
         local lines=api.GetSpecLines()
         local line=clean(lines,"table") and lines[1]
         worn=clean(line,"table") and line.compare=="worn" and line.spec==spec and
-            (line.setup==nil or line.setup==setup)
+            (line.setup==nil or line.setup==setup) and
+            (not info.profile or clean(info.source,"string") and line.weights==info.source)
+    end
+    if info.profile and not worn then return nil,false,"custom weights" end
+    local distinct
+    if loc=="INVTYPE_FINGER" then
+        local a,b=equipped(cache,live,11),equipped(cache,live,12)
+        if not clean(a,"string") or not clean(b,"string") then return nil,false,"empty or unreadable slot" end
+        local id=link:match("item:(%d+)")
+        local left,right=a:match("item:(%d+)"),b:match("item:(%d+)")
+        if id and (id==left or id==right) then
+            -- A second non-Unique copy may replace the other ring, not
+            -- itself. BiS reports zero even for an illegal Unique copy.
+            if not worn or left==right then return nil,false,"ring already worn" end
+            local allowed,pending=eligible(link,cache.class,true)
+            if not allowed then return nil,pending,"ring already worn" end
+            return ringChange(api,link,id==left and b or a)
+        end
+        distinct=id and left and right
+        if worn then return ringChange(api,link,a,b) end
     end
     local candidate,best,oldLink
     for _,slot in ipairs(group) do
-        local old=equipped(cache,isSelf,slot)
+        local old=equipped(cache,live,slot)
         if clean(old,"string") then
             local oldName=getInfo(old)
             if not known(oldName) then return nil end
@@ -316,12 +396,12 @@ local function estimate(link, cache, isSelf)
             -- the owner's gain to a peer or a multi-slot replacement.
             if worn and classID==2 and oldClass==2 and loc=="INVTYPE_WEAPONMAINHAND"
                 and (oldLoc==loc or oldLoc=="INVTYPE_WEAPON") then
-                return wornChange(api,link,old)
+                return wornChange(api,link,old,equipped(cache,live,17))
             end
             if classID~=2 or (oldClass==2 and oldSubclass==subclass and oldLoc==loc) then
-                local proposed,wait,why=item(link,cache.class,cache.level,weights,info,slot)
+                local proposed,wait,why=item(link,cache.class,cache.level,weights,info,slot,spec,distinct)
                 if not proposed then return nil,wait,why or not wait and "unsupported drop" end
-                local current,oldWait,oldWhy=item(old,cache.class,cache.level,weights,info,slot)
+                local current,oldWait,oldWhy=item(old,cache.class,cache.level,weights,info,slot,spec,distinct)
                 if not current then return nil,oldWait,oldWhy or not oldWait and "unsupported equipped item" end
                 if current.loc~=proposed.loc and not (proposed.slots[1]==5 and current.slots[1]==5) then return nil end
                 if current.score>0 and (not best or proposed.score-current.score>candidate.score-best) then
@@ -337,8 +417,8 @@ local function estimate(link, cache, isSelf)
 end
 
 -- Protected values and partially loaded client data must never break tooltips.
-function G.estimate(link, cache, isSelf)
-    local ok,value,loading,reason=pcall(estimate,link,cache,isSelf)
+function G.estimate(link, cache, isSelf, historical)
+    local ok,value,loading,reason=pcall(estimate,link,cache,isSelf,historical)
     if ok then return value,loading,reason end
     G.weightsFailed=true
     return nil,false,"BiS or item API error"

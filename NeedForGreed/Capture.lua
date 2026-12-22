@@ -622,7 +622,11 @@ local function enterWorld(reload)
         local newDungeon
         if previous and previous.left and not previous.ghostAt and
             (previous.completed or previous.finalKill or time()-previous.left>30*60) then dungeon=nil end
-        if not dungeon or dungeon.place~=place or dungeon.map~=map or dungeon.difficulty~=difficulty then
+        -- Forever can report nil or 0 while loading the instance. Learn a
+        -- positive difficulty without splitting a run, and never forget it.
+        local prior = dungeon and dungeon.difficulty
+        if not dungeon or dungeon.place~=place or dungeon.map~=map
+            or prior and prior>0 and difficulty and difficulty>0 and prior~=difficulty then
             dungeon = {place=place,map=map,difficulty=difficulty,first=#NeedForGreedDB+1,started=time()}
             prefs.dungeon = dungeon
             newDungeon = true
@@ -643,6 +647,9 @@ local function enterWorld(reload)
             end
         end
         local activeVisit=visits[dungeon.visit]
+        if difficulty and difficulty>0 then
+            dungeon.difficulty,activeVisit.difficulty=difficulty,difficulty
+        end
         -- Before server boundaries were recorded, returns had only a
         -- local timestamp. Convert it once, retaining the old loot index.
         local back=dungeon.back
@@ -692,10 +699,14 @@ end
 function G.dungeonNeeds(me)
     local wins, attempts = 0, 0
     if not dungeon then return wins, attempts end
-    for i=dungeon.first,#NeedForGreedDB do
+    local first=G.visitSpan(dungeon.visit)
+    local start=first==dungeon.visit and dungeon.first or 1
+    for i=start,#NeedForGreedDB do
         local d = NeedForGreedDB[i]
         local p = d.players[me]
-        if d.owner==owner and d.place==dungeon.place and d.at>=dungeon.started and (d.visit==nil or d.visit==dungeon.visit)
+        local here=d.at>=dungeon.started and (d.visit==nil or d.visit==dungeon.visit)
+            or type(d.visit)=="number" and d.visit>=first and d.visit<dungeon.visit
+        if here and d.owner==owner and d.place==dungeon.place
             and d.winner and p and p.choice=="Need" then
             attempts = attempts+1
             if d.winner==me then wins = wins+1 end

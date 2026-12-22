@@ -44,6 +44,7 @@ G.translations.deDE = {
     ["Shift-click to link item"] = "Umschalt-Klick, um den Gegenstand zu verlinken",
     ["Click for all rolls  ·  Shift-click to link"] = "Klick für alle Würfe  ·  Umschalt-Klick zum Verlinken",
     ["No rolls reported yet."] = "Noch keine Würfe gemeldet.",
+    ["~ Recalculated with cached gear, not necessarily gear worn at the time."] = "~ Mit gespeicherter Ausrüstung neu berechnet. Sie kann von der damals getragenen abweichen.",
     ["Click for player history."] = "Klicken für den Spielerverlauf.",
     ["Combined"] = "Gesamt",
     ["Both"] = "Beide",

@@ -78,15 +78,20 @@ function G.settings(db, host, opts, class, book)
     pos.enabled, pos.scalePercent, pos.theme = {drawer=false}, db.scalePercent, host.theme.id
     local f, sync
     local function updateCounter() host:UpdateCounter(host.bar.expanded) end
+    local function applyLanguage(code,initial)
+        db.language = code
+        G.setLanguage(code)
+        if initial then return end
+        updateCounter()
+        if host:IsShown() and not host:IsClosing() then host:Refresh() end
+        if f:IsShown() then book.redraw() end
+    end
+    local pickLanguage = UI.bindLanguage and UI.bindLanguage(opts.id,db.language,applyLanguage) or applyLanguage
     local function click(row, group, artistic)
         if row.language then
-            db.language = row.code
-            G.setLanguage(db.language)
             f:ResetScroll()
             f:ResetSearch()
-            updateCounter()
-            if host:IsShown() and not host:IsClosing() then host:Refresh() end
-            book.redraw()
+            pickLanguage(row.code)
         elseif row.key=="themeSync" then
             sync:Toggle()
         elseif row.preview then
@@ -128,8 +133,7 @@ function G.settings(db, host, opts, class, book)
         if names then
             warned=true
             local brief=names:gsub("SwicUI: Inspect","SwicUI"):gsub("Forever Leveling BiS","BiS")
-            notice={key="dependencies",label=L("Optional add-ons unavailable"),detail=brief,
-                value="",icon="I",tip=names.."\n"..L("Using zone times or hiding unavailable upgrades.")}
+            notice={key="dependencies",names=names,detail=brief,value="",icon="I"}
         end
     end
     function f:ShowSection(key, subtitle)
@@ -191,6 +195,8 @@ function G.settings(db, host, opts, class, book)
         if sync then table.insert(themes.children[1].rows,1,sync:Row()) end
         local groups = query~="" and {general,audio,languages,themes} or key=="Theme" and themes.children or {general,audio,languages}
         if notice then
+            notice.label=L("Optional add-ons unavailable")
+            notice.tip=notice.names.."\n"..L("Using zone times or hiding unavailable upgrades.")
             if key=="Theme" and query=="" then
                 table.insert(groups,1,{key="Status",name="General",rows={notice}})
             else table.insert(general.rows,1,notice) end

@@ -18,6 +18,26 @@ for code,pack in pairs(G.translations) do
 end
 local menu=SlashCmdList.NEEDFORGREED
 menu("settings")
+if SwicUI.bindLanguage then
+    local observed
+    local selectLanguage=SwicUI.bindLanguage("AnotherAddon",nil,function(code) observed=code end)
+    selectLanguage("deDE")
+    assert(row("deDE").data.on and G.locale=="deDE")
+    label(G.L("Dungeons"))
+    assert(row("dependencies").data.label==G.L("Optional add-ons unavailable"))
+    row("plPL"):Click()
+    assert(observed=="plPL")
+    table.insert(NeedForGreedDB,{at=sim.clock,place=sim.zone,link="|Hitem:123|h[Item]|h",players={}})
+    menu("ledger")
+    row("drop1"):Click()
+    selectLanguage("frFR")
+    label(G.L("‹  Back to %s",G.L("Ledger")))
+    assert(row("drop0").data.drop==NeedForGreedDB[1])
+    table.remove(NeedForGreedDB)
+    menu("settings")
+    selectLanguage(nil)
+    assert(row("autoLanguage").data.on and G.locale=="enUS")
+end
 for _,lang in ipairs(G.languages) do
     row(lang[1]):Click()
     assert(G.locale==lang[1] and NeedForGreedPrefs.language==lang[1])

@@ -32,8 +32,8 @@ end
 function G.percent(p)
     if type(p.gain)~="number" or p.restricted then return end
     local n=math.floor(math.abs(p.gain)+.5)
-    if n==0 then return "0%" end
-    return (p.gain>0 and "+" or "-")..n.."%"
+    local sign=n==0 and "" or p.gain>0 and "+" or "-"
+    return (p.rebuilt and "~" or "")..sign..n.."%"
 end
 
 function G.report(d)

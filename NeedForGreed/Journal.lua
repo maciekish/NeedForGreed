@@ -223,6 +223,33 @@ function G.portrait(place,map)
     return "Interface\\LFGFrame\\LFGICON-"..(portraits[map] or portraits[key] or "DUNGEON")
 end
 
+-- Older builds split a run when the difficulty finished loading. Require
+-- both an exact handoff and the same DungeonJournal identity. Keep the
+-- original visit IDs intact for links, automatic warnings and sharing.
+local function continues(a,b)
+    return a and b and a.left and a.left==b.started and not a.completed and not a.finalKill
+        and a.owner and a.owner==b.owner and a.map and a.map==b.map and a.place==b.place
+        and type(a.logID)=="number" and a.logID>0 and a.logID==b.logID
+        and type(a.logCreated)=="number" and a.logCreated>0 and a.logCreated==b.logCreated
+end
+
+function G.visitSpan(id)
+    local visits=NeedForGreedVisits
+    local first,last=id,id
+    while continues(visits[first-1],visits[first]) do first=first-1 end
+    while continues(visits[last],visits[last+1]) do last=last+1 end
+    -- An unknown difficulty cannot bridge two different known modes.
+    local difficulty
+    for i=first,last do
+        local mode=visits[i].difficulty
+        if mode and mode>0 then
+            if difficulty and difficulty~=mode then return id,id end
+            difficulty=mode
+        end
+    end
+    return first,last
+end
+
 -- Keep an index of visits, not a second copy of the loot. Before visit IDs
 -- were recorded the only reliable grouping is by location, never by a gap
 -- in drop times. A false ID denotes a known non-dungeon drop.
@@ -239,11 +266,15 @@ function G.visits(db,query,today)
         end
         return entry
     end
-    for i=#NeedForGreedVisits,1,-1 do
+    local i=#NeedForGreedVisits
+    while i>0 do
         local v = NeedForGreedVisits[i]
         if v.map and byPlace[v.place]=="city" then drowned[v.map]=true end
         places[v.place] = true
-        add(i,v.place,v.started,v.name)
+        local firstID=G.visitSpan(i)
+        local entry=add(i,v.place,NeedForGreedVisits[firstID].started,v.name)
+        for id=firstID,i-1 do byID[id]=entry end
+        i=firstID-1
     end
     for i=#db,1,-1 do
         local d = db[i]
@@ -260,8 +291,12 @@ end
 
 function G.visitDrops(db,id,player)
     local list, order = {}, {}
+    local first,last
+    if NeedForGreedVisits[id] then first,last=G.visitSpan(id) end
     for i,d in ipairs(db) do
-        if (d.visit==id or (d.visit==nil and d.place==id)) and (not player or d.players[player]) then
+        local match=d.visit==id or (d.visit==nil and d.place==id)
+            or first and type(d.visit)=="number" and d.visit>=first and d.visit<=last
+        if match and (not player or d.players[player]) then
             list[#list+1], order[d] = d, i
         end
     end

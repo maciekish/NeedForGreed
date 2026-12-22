@@ -44,6 +44,7 @@ G.translations.plPL = {
     ["Shift-click to link item"] = "Shift + klik: link do przedmiotu",
     ["Click for all rolls  ·  Shift-click to link"] = "Klik: wszystkie rzuty  ·  Shift + klik: link",
     ["No rolls reported yet."] = "Nie zgłoszono jeszcze rzutów.",
+    ["~ Recalculated with cached gear, not necessarily gear worn at the time."] = "~ Przeliczono na podstawie zapisanego sprzętu. Mógł być inny niż w chwili rzutu.",
     ["Click for player history."] = "Kliknij, aby zobaczyć historię gracza.",
     ["Combined"] = "Łącznie",
     ["Both"] = "Oba",

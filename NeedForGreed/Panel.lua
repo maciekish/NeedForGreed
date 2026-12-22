@@ -342,7 +342,7 @@ local function roller(name,p,won,mark)
     if won then who=who.."  |cffffd140"..L("Won").."|r" end
     local percent=G.percent(p)
     if percent then
-        local tint=percent=="0%" and "b4bdc8" or p.gain>0 and "63e69e" or "ff837c"
+        local tint=math.abs(p.gain)<.5 and "b4bdc8" or p.gain>0 and "63e69e" or "ff837c"
         who=who.."  |cff"..tint..percent.."|r"
     end
     return who
@@ -359,13 +359,14 @@ local function rollTooltip(row)
     if d.allPassed then GameTooltip:AddLine(L("All passed"),1,.82,0)
     elseif #names==0 then GameTooltip:AddLine(L("No rolls reported yet."),.75,.75,.75) end
     local columns=#names>20 and {}
-    local frequent,restricted,unequipped
+    local frequent,restricted,unequipped,rebuilt
     for i,name in ipairs(names) do
         local p=roster.players[name]
         local class=RAID_CLASS_COLORS[p.class] or classColor(d,name)
         local won,pass=name==d.winner,p.choice=="Pass"
         local mark,stats,streak=indicator(d,name)
         local who=roller(name,p,won,mark)
+        if p.rebuilt and p.gain and not p.restricted then rebuilt=true end
         if mark==warningIcon then
             if p.restricted then restricted=true
             elseif won and d.unequipped then unequipped=true end
@@ -392,6 +393,7 @@ local function rollTooltip(row)
     end
     GameTooltip:AddLine(" ")
     if restricted then GameTooltip:AddLine(warningTag(warningIcon)..L("Class cannot equip this item."),1,.36,.3) end
+    if rebuilt then GameTooltip:AddLine(L("~ Recalculated with cached gear, not necessarily gear worn at the time."),.72,.76,.82,true) end
     if unequipped then
         GameTooltip:AddLine(warningTag(warningIcon)..L("Not equipped at %s.",date("%H:%M:%S",d.unequipped)),1,.36,.3)
     end
@@ -902,7 +904,6 @@ end
 local function push()
     stack[#stack+1] = {view=view, visit=visit, page=page, selected=selected, person=person,
         query=search:GetText(), today=today, mine=mine, reverse=reverse,
-        label=selected and L("rolls") or person and short(person) or visit and visit.place or L(view),
         offset=panel.viewport:GetVerticalScroll()}
     reset()
 end
@@ -1279,7 +1280,11 @@ draw = function(scroll)
     summary(lifetime)
     manage.caption:SetText(L("Edit favorites").."  ·  "..#favorites.."/2")
     hint:SetShown(query=="")
-    if #stack>0 then back.caption:SetText(fit(L("‹  Back to %s",stack[#stack].label),410,"tab")) end
+    local last = stack[#stack]
+    if last then
+        local label = last.selected and L("rolls") or last.person and short(last.person) or last.visit and last.visit.place or L(last.view)
+        back.caption:SetText(fit(L("‹  Back to %s",label),410,"tab"))
+    end
     local noun = (mode=="Players" or editing) and "player" or mode=="Wins" and "win" or "drop"
     local caption = L("%d "..noun..(total==1 and "" or "s"),total)
     if visits then caption = L("Dungeon visits").."  ·  "..total end

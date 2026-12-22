@@ -74,7 +74,7 @@ sim.fire("CHAT_MSG_LOOT","Iris won: "..prior)
 check(nil)
 roll("Need","Iris")
 check("1 / 1")
-sim.map=77
+sim.map,sim.difficulty=77,1
 enter("Uldaman")
 check(nil)
 roll("Need","Rex")

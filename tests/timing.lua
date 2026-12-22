@@ -246,3 +246,84 @@ sim.load()
 assert(sim.G.currentVisit==2 and prior.logID==61 and NeedForGreedVisits[2].logID==62,
     "pre-upgrade return kept previous run")
 print("PASS first trash after entry and pre-upgrade pending returns")
+
+-- A load screen showed difficulty 0 until /reload returned the real 1.
+-- Both records still identify exactly the same DungeonJournal run.
+ForeverDungeonJournal_NS=nil
+sim.clock,sim.difficulty=1797951100,1
+local me="Iris-Forever"
+local a={owner=sim.owner,name=me,place=sim.zone,map=2970,difficulty=0,
+    started=1797947207,firstKill=1797947501,logID=20,logCreated=1797947500,
+    left=1797947843,bosses={[3474]=1797947697}}
+local b={owner=sim.owner,name=me,place=sim.zone,map=2970,difficulty=1,
+    started=1797947843,firstKill=1797947500,logID=20,logCreated=1797947500,
+    bosses={[3475]=1797949212,[3476]=1797951078,[3511]=1797948830}}
+local function restore()
+    NeedForGreedVisits={a,b}
+    NeedForGreedPrefs.dungeon={place=sim.zone,map=2970,difficulty=b.difficulty,first=3,started=b.started,visit=2}
+    sim.load()
+end
+NeedForGreedDB={}
+for i=1,3 do
+    NeedForGreedDB[i]={at=i==3 and 1797949212 or 1797947697+i,owner=sim.owner,place=sim.zone,
+        visit=i==3 and 2 or 1,link="|Hitem:"..i.."|h[Gem]|h",winner=me,autoEligible=true,
+        players={[me]={choice="Need",roll=i}}}
+end
+restore()
+local all=NeedForGreedDB
+local seen=sim.G.visits(all,"drowned")
+assert(#seen==1 and seen[1].id==2 and seen[1].count==3 and seen[1].started==a.started,
+    "Drowned City split across reload")
+SlashCmdList.NEEDFORGREED("dungeons")
+assert(currentRow().detail:find("01:00:00",1,true) and currentRow().value=="Current",currentRow().detail)
+for id=1,2 do
+    local drops=sim.G.visitDrops(all,id,me)
+    assert(#drops==3 and drops[1]==all[3] and drops[3]==all[1],"lost drops from a previous run link")
+end
+assert(all[1].visit==1 and all[3].visit==2 and a.left==b.started and a.bosses[3474] and not b.bosses[3474])
+assert(not sim.G.frequency(all[3],me),"display repair invented a three-Need streak")
+local wins,attempts=sim.G.dungeonNeeds(me)
+assert(wins==3 and attempts==3,"drawer omitted the first half of the run")
+for key,value in pairs({logID=21,logCreated=1797947499,map=33,difficulty=2,owner="Player-02",
+    completed=a.left,finalKill=a.left,left=a.left-90}) do
+    local old=a[key]
+    a[key]=value
+    restore()
+    assert(#sim.G.visits(all,"")==2,key.." ignored")
+    a[key]=old
+end
+-- If the saved suffix is the one with an unknown difficulty, filling it
+-- from the client must not make the first half disappear.
+a.difficulty,b.difficulty=1,0
+restore()
+assert(b.difficulty==1 and #sim.G.visits(all,"")==1,"lost link after resolving difficulty")
+b.difficulty,b.left=0,sim.clock
+local c={owner=sim.owner,place=sim.zone,map=2970,difficulty=1,started=b.left,logID=20,logCreated=1797947500}
+NeedForGreedVisits[3]=c
+assert(#sim.G.visits(all,"")==1 and #sim.G.visitDrops(all,3)==3,"1 to 0 to 1 split a visit")
+c.difficulty=2
+assert(#sim.G.visits(all,"")==3 and #sim.G.visitDrops(all,3)==0,"unknown bridged two known difficulties")
+print("PASS joined historical visits, original links and isolated alert evidence")
+
+-- A brief unknown must not erase the last positive difficulty or the
+-- original loot boundary. A later *different* positive is a real change.
+NeedForGreedVisits={a}
+NeedForGreedDB={all[1],all[2]}
+NeedForGreedPrefs.dungeon={place=sim.zone,map=2970,difficulty=0,first=1,started=a.started,visit=1}
+a.left,a.difficulty=nil,0
+sim.load()
+assert(sim.G.currentVisit==1 and #NeedForGreedVisits==1 and a.difficulty==1,"0 to 1 split a visit")
+sim.difficulty=0
+fire("PLAYER_ENTERING_WORLD",false,true)
+assert(sim.G.currentVisit==1 and NeedForGreedPrefs.dungeon.difficulty==1 and a.difficulty==1)
+sim.difficulty=nil
+fire("PLAYER_ENTERING_WORLD",false,true)
+assert(sim.G.currentVisit==1 and a.difficulty==1,"lost known difficulty while loading")
+sim.difficulty=1
+NeedForGreedPrefs.dungeon.difficulty,a.difficulty=nil,nil
+sim.load()
+assert(sim.G.currentVisit==1 and a.difficulty==1,"nil to 1 split a visit")
+sim.difficulty=2
+fire("PLAYER_ENTERING_WORLD",false,false)
+assert(sim.G.currentVisit==2 and #NeedForGreedVisits==2,"known difficulty change not separated")
+print("PASS transient difficulty 0 and genuine difficulty change")

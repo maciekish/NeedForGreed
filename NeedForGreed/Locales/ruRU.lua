@@ -44,6 +44,7 @@ G.translations.ruRU = {
     ["Shift-click to link item"] = "Shift + клик: ссылка на предмет",
     ["Click for all rolls  ·  Shift-click to link"] = "Клик: все броски  ·  Shift + клик: ссылка",
     ["No rolls reported yet."] = "Бросков пока нет.",
+    ["~ Recalculated with cached gear, not necessarily gear worn at the time."] = "~ Пересчитано по сохранённой экипировке. В момент розыгрыша она могла быть другой.",
     ["Click for player history."] = "Нажмите, чтобы открыть историю игрока.",
     ["Combined"] = "Общее",
     ["Both"] = "Оба",

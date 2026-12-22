@@ -32,8 +32,11 @@ an unambiguous talent role. With optional **Forever Leveling BiS**, a signed
 percentage estimates the change in item score, not DPS. It uses the largest
 talent tree, the public weights and the player's observed equipment. No
 off-spec guesses. Ambiguous comparisons, unknown items, effects that cannot
-be priced and missing data may leave a blank. Old drops never acquire a
-percentage from someone's current gear.
+be priced and missing data may leave a blank. At login, the last ten drops
+retry missing comparisons. Hovering an older drop or previewing a report
+does the same without requesting new inspections. **~** marks scores rebuilt
+from cached gear, which may differ from what the player wore at the time.
+Existing scores, including 0%, are never replaced.
 
 Type **/nfg bis** for a private diagnostic summary of the latest roll:
 the BiS API version, talent reads and reasons for any missing scores.
@@ -225,7 +228,11 @@ verified identity system or a guarantee of delivery.
 ## Development
 
 Use Lua 5.1 with luac5.1 on PATH and a sibling SwicUI checkout (or SWICUI_DIR).
-Run lua5.1 tests/check.lua. For offline UI checks with a sibling Preflight
+Run `lua5.1 tests/check.lua`. To compare ring and weapon percentages with
+the actual Forever Leveling BiS 1.22.0 tooltip, run
+`FOREVER_BIS_DIR=/path/to/ForeverLevelingBiS lua5.1 tests/native_bis.lua`
+in a separate process. This optional replay uses synthetic equipment, not
+SavedVariables. For offline UI checks with a sibling Preflight
 checkout and its preview dependencies, run python tools/preview.py /tmp/nfg-preview.
 CI tests SwicUI v1.11.0 and v1.10.0 and the offline renderer from Preflight v1.4.0.
 For SwicUI builds supporting `hideProgress`, also run `lua5.1 tests/header.lua`
