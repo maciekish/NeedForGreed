@@ -218,6 +218,26 @@ local function validGain(n)
     return type(n)=="number" and n==n and math.abs(n)<100000
 end
 
+-- Bows and crossbows share arrows. A gun requires bullets. Keep a
+-- missing or protected item read distinct from a known non-ammo item.
+local ammo={[2]="arrows",[18]="arrows",[3]="bullets"}
+local function ammunition(link)
+    local lookup=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not lookup or not plain(link) or type(link)~="string" then return end
+    local ok,_,_,_,loc,_,kind,sub=pcall(lookup,link)
+    if not ok or not plain(loc) or loc=="" then return end
+    if loc~="INVTYPE_RANGED" and loc~="INVTYPE_RANGEDRIGHT" then return false end
+    if not plain(kind) or not plain(sub) then return end
+    return kind==2 and ammo[sub] or false
+end
+
+local function ammoSwap(link,gear)
+    local wanted=ammunition(link)
+    if not wanted then return wanted end
+    local current=ammunition(gear and gear[18])
+    return current and current~=wanted
+end
+
 local function record(d,name,m)
     local ok,c=pcall(scan.get,m.guid)
     if not ok then G.inspectFailed=true; trace(m,nil,"inspect API error"); return end
@@ -240,6 +260,12 @@ local function record(d,name,m)
     p.specVerified=c.spec and c.at>=d.at-60 and c.at<=time() or nil
     if m.seen~=c.at then
         m.seen,m.gain=c.at,nil
+        -- Remember a recent roll-time swap even if the Hunter changes
+        -- weapons before the winner check. Never save an equipment link.
+        if d.autoEligible and (p.class or c.class)=="HUNTER" and c.at>=d.at-60 and c.at<=time()
+            and ammoSwap(d.link,c.gear) then
+            m.ammoSwap=m.guid
+        end
         if G.estimate then
             local ok,n,loading,reason=pcall(G.estimate,d.link,c,m.guid==owner)
             if ok and validGain(n) then
@@ -261,7 +287,7 @@ local function record(d,name,m)
             trace(m,c,not ok and "estimate error" or reason or loading and "item data pending")
         end
     end
-    p.gain,p.rebuilt=m.gain,nil
+    p.gain,p.rebuilt,p.ammoSwap=m.gain,nil,m.ammoSwap
 end
 
 local function refresh(d,group)
@@ -354,9 +380,12 @@ local function monitor(d,group)
         d.checkWinner,d.equipped,d.unequipped=nil,nil,nil
     end
     if not p or p.choice~="Need" or p.restricted or d.equipped or d.checkEnded or finished(d) then stop(d); return end
+    if p.ammoSwap and p.ammoSwap==p.guid then stop(d); return end
     if not d.check then
         local m=match(d,d.winner,group)
         if not m or not d.closedAt or not G.possibleSlots(d.link) then return end
+        -- A corrected winner may arrive after the roster was frozen.
+        p.guid,p.class=m.guid,p.class or m.class
         d.checkWinner=d.winner
         d.check={guid=m.guid,due=d.closedAt+45}
     end
@@ -383,26 +412,38 @@ local function equipped(link,gear)
     end
     if not uncertain then return false end
 end
-local function confirm(guid,sent,gear)
+local function confirm(guid,sent,gear,class)
     local changed
     for d in pairs(watches) do
         local check=d.check
-        if finished(d) then stop(d)
-        elseif check.guid==guid and sent>=check.due then
-            local worn=equipped(d.link,gear)
-            if worn~=nil then
+        local p=d.players[d.winner]
+        if not p or d.winner~=d.checkWinner or finished(d) then stop(d)
+        elseif check.guid==guid then
+            -- An inspection for another roll can prove the ammo change
+            -- early. Only a post-deadline read can prove a failure.
+            local swap=false
+            if not d.unequipped and (p.class or class)=="HUNTER" and sent>=d.at-60 then
+                swap=ammoSwap(d.link,gear)
+            end
+            if swap then
+                p.guid,p.ammoSwap=guid,guid
+                stop(d)
+            elseif sent>=check.due then
+                local worn=equipped(d.link,gear)
                 if worn then
                     d.unequipped,d.equipped=nil,time()
                     stop(d)
-                elseif not d.unequipped then
-                    d.unequipped=time()
-                    G.checkNeed(d,d.winner,d.players[d.winner])
+                    changed=true
+                else
+                    -- Unknown ammunition needs another read, not a warning.
+                    if worn==false and swap==false and not d.unequipped then
+                        d.unequipped=time()
+                        G.checkNeed(d,d.winner,p)
+                        changed=true
+                    end
+                    check.due=sent+60
+                    pcall(scan.request,check,check.guid,check.due)
                 end
-                changed=true
-            end
-            if watches[d] then
-                check.due=sent+60
-                pcall(scan.request,check,check.guid,check.due)
             end
         end
     end
@@ -516,7 +557,7 @@ local function inspected(guid,record)
     -- SwicUI consumes a reservation on success. Reuse its token if a
     -- roll is still open when the next refresh becomes due.
     if priority[guid] then reserve(guid,priority[guid],record.checked+60) end
-    confirm(guid,record.checked,record.gear)
+    confirm(guid,record.checked,record.gear,record.class)
 end
 
 function G.startRoster(guid)
