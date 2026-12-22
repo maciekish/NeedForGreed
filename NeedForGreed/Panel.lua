@@ -570,16 +570,16 @@ local function bindButton(b,press,handler)
     end
 end
 
-local function dressRows(panel,hovered,drop)
+local function dressRows(panel,snapshot,hovered,drop)
     -- Preserve WoW's colors. Bright links, gold and class names need a
     -- thin dark edge on light backgrounds, not a different shade.
     local bg = panel.theme.colors.night
     local light = bg[1]+bg[2]+bg[3]>1.5
-    for _,r in ipairs({panel.viewport:GetScrollChild():GetChildren()}) do
+    for _,r in ipairs(snapshot and {snapshot} or {panel.viewport:GetScrollChild():GetChildren()}) do
         local data = r.data
         if data and r.value and r:IsShown() then
             r.menuHost=panel
-            local press=not not (data.visit or data.player or data.participant or data.drop)
+            local press=not not (data.visit or data.player or data.participant or data.candidate or data.drop)
             bindButton(r,press,rowClick)
             local icon=r.iconButton
             if icon then
@@ -824,7 +824,7 @@ local function trackerControls()
         local hovered,drop = undress(self)
         self:Render({{key="Recent",rows=rows}}, {start=start, compact=true, flat=true, wholeRows=true,
             empty=L("Your first group roll will appear here.")})
-        dressRows(self,hovered,drop)
+        dressRows(self,nil,hovered,drop)
         local extra = self.viewport:GetHeight()-3*m.rowHeight
         if extra>0 then
             self.viewport:SetHeight(3*m.rowHeight)
@@ -892,8 +892,8 @@ local function goBack()
     view, page, selected, person = last.view, last.page, last.selected, last.person
     today, mine, reverse = last.today, last.mine, last.reverse
     setQuery(last.query)
-    draw()
-    wheel(panel,-last.offset/panel.theme.metrics.rowHeight)
+    draw(last.offset)
+    if not UI.pageMotion then wheel(panel,-last.offset/panel.theme.metrics.rowHeight) end
 end
 
 selectView = function(key)
@@ -1111,7 +1111,7 @@ local function summary(lifetime)
     end
 end
 
-draw = function()
+draw = function(scroll)
     if refreshing then return end
     local settings = view=="General" or view=="Theme"
     local mode = person and "Ledger" or view
@@ -1211,8 +1211,8 @@ draw = function()
     if person and query=="" and not today then empty=L("No local rolls recorded.") end
     if editing then empty = query=="" and L("No other players recorded yet.") or L("No matching players.") end
     local groups = lifetime and lifetimeGroups() or {{key=mode,rows=rows}}
-    panel:Render(groups,{start=top+44,flat=not lifetime,empty=empty})
-    dressRows(panel,hovered,drop)
+    panel:Render(groups,{start=top+44,flat=not lifetime,empty=empty,depth=#stack,scroll=scroll})
+    dressRows(panel,nil,hovered,drop)
 end
 
 local queued
@@ -1307,6 +1307,7 @@ function G.login(history,home)
         minimapTip="Left-click: toggle tracker. Right-click: settings."}
     tracker = UI.new(opts,prefs)
     panel = G.settings(prefs,tracker,opts,class,{redraw=draw,click=click,select=selectView})
+    panel.paintSnapshot=dressRows
     tracker.styledValues, panel.styledValues = {}, {}
     c = tracker.theme.colors
     controls()

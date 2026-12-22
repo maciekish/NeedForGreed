@@ -39,11 +39,20 @@ for _,view in ipairs({"Ledger","Wins","Dungeons","Players","Lifetime"}) do
     local expected=view=="Wins" and mine or other
     assert(row("drop1").data.drop==expected,view)
     row("drop1"):Click()
+    if SwicUI.pageMotion then
+        assert(row("drop0"):GetLeft()>book.viewport:GetLeft())
+        book.viewport:Fire("OnUpdate",.25)
+        assert(not book.viewport:GetScript("OnUpdate"))
+    end
     check(expected)
     local target=row("roll2").data.participant
     row("roll2"):Click()
     assert(row("drop1").data.drop.players[target])
     back("rolls")
+    if SwicUI.pageMotion then
+        assert(row("drop0"):GetLeft()<book.viewport:GetLeft())
+        book.viewport:Fire("OnUpdate",.25)
+    end
     check(expected)
     button("Item history")
     assert(row("drop1").data.drop==expected and row("drop1").data.name=="Item "..sim.G.item(expected):match("%d+"))

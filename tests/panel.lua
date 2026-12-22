@@ -100,6 +100,16 @@ assert(prefs.scalePercent==125 and main:GetScale()==1.25 and settings:GetScale()
 slider:Fire("OnMouseDown","RightButton")
 assert(main:GetScale()==.75 and settings:GetScale()==.75 and prefs.x==35 and prefs.settingsPosition.anchor=="CENTER")
 tab("Theme")
+if SwicUI.bindThemes then
+    assert(not row("themeSync").data.on)
+    row("parchment").clean:Click()
+    row("themeSync"):Click()
+    row("auto").art:Click()
+    assert(row("themeSync").data.on and row("auto").data.on)
+    assert(prefs.theme=="parchment" and settings.theme.id=="HUNTER:art" and main.theme.id=="HUNTER:art")
+    row("themeSync"):Click()
+    assert(not row("themeSync").data.on and settings.theme.id=="parchment" and main.theme.id=="parchment")
+end
 local total=0
 for _,theme in ipairs(SwicUI.themes) do
     for _,art in ipairs({false,true}) do

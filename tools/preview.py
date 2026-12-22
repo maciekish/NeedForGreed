@@ -180,6 +180,7 @@ function scene(theme,view,zoom)
             local key=view=='rolls' and 'drop1' or 'Fenn-Forever'
             sim.wow.find(function(b) return b.data and b.data.key==key end):Click()
         end
+        f.viewport:Fire("OnUpdate",.25)
     end
     return sim.wow.frames
 end

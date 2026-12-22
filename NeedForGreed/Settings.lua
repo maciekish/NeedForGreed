@@ -24,7 +24,7 @@ local pages = {
     {key="General", name="General", divider=true}, {key="Theme", name="Theme"},
 }
 
-local function themeGroups(db, active, class)
+local function themeGroups(follow, active, class)
     local byID, groups = {}, {}
     for _, theme in ipairs(UI.themes) do byID[theme.id] = theme end
     local function section(name, ids)
@@ -34,7 +34,7 @@ local function themeGroups(db, active, class)
             local theme = byID[auto and class or key]
             if theme then
                 local variant = UI.variants[theme.id]
-                local match = auto == (db.classTheme == true and byID[class] ~= nil)
+                local match = auto == (follow == true and byID[class] ~= nil)
                 local art = match and active == variant.id
                 rows[#rows+1] = {
                     key=key, label=auto and L("Match my class") or L(theme.name), search=theme.name.." "..L(theme.name),
@@ -76,21 +76,25 @@ function G.settings(db, host, opts, class, book)
     local pos = db.settingsPosition or {anchor="CENTER", x=0, y=0}
     db.settingsPosition = pos
     pos.enabled, pos.scalePercent, pos.theme = {drawer=false}, db.scalePercent, host.theme.id
-    local f
+    local f, sync
+    local function updateCounter() host:UpdateCounter(host.bar.expanded) end
     local function click(row, group, artistic)
         if row.language then
             db.language = row.code
             G.setLanguage(db.language)
             f:ResetScroll()
             f:ResetSearch()
-            host:UpdateCounter(host.bar.expanded)
+            updateCounter()
             if host:IsShown() and not host:IsClosing() then host:Refresh() end
             book.redraw()
+        elseif row.key=="themeSync" then
+            sync:Toggle()
         elseif row.preview then
-            db.classTheme = row.key == "auto"
             local id = (artistic and row.variant or row.preview).id
+            if sync then return sync:Pick(id,row.key=="auto") end
+            db.classTheme = row.key == "auto"
             host:SetTheme(id)
-            host:UpdateCounter(host.bar.expanded)
+            updateCounter()
             f:SetTheme(id)
         elseif row.sound then
             db.sound=row.key
@@ -177,7 +181,10 @@ function G.settings(db, host, opts, class, book)
         end
         language(nil,L("Automatic"))
         for _,lang in ipairs(G.languages) do language(lang[1],lang[2]) end
-        local themes = {key="Theme", name="Theme", children=themeGroups(db, host.theme.id, class)}
+        local follow = db.classTheme
+        if sync then follow=sync.follow end
+        local themes = {key="Theme", name="Theme", children=themeGroups(follow, host.theme.id, class)}
+        if sync then table.insert(themes.children[1].rows,1,sync:Row()) end
         local groups = query~="" and {general,audio,languages,themes} or key=="Theme" and themes.children or {general,audio,languages}
         if notice then
             if key=="Theme" and query=="" then
@@ -185,6 +192,9 @@ function G.settings(db, host, opts, class, book)
             else table.insert(general.rows,1,notice) end
         end
         self:Render(groups, {start=start, empty=L("No matching settings")})
+    end
+    if UI.bindThemes then
+        sync=UI.bindThemes(host,f,db,class,updateCounter)
     end
     return f
 end

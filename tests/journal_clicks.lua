@@ -65,6 +65,12 @@ assert(icon:IsVisible())
 press(icon,"RightButton")
 assert(menus==2 and row(who),"right click on player badge did not open the flag menu")
 press(icon,"LeftButton")
+if SwicUI.pageMotion then
+    local copy=sim.wow.find(function(b) return b.picture and b.name and not b.data and b.name:GetText()=="Pat" end)
+    assert(copy.mouse==false and copy.iconButton.mouse==false and copy.picture:IsShown())
+    book.viewport:Fire("OnUpdate",.25)
+    assert(not copy:IsShown() and row("drop1").mouse)
+end
 assert(row("drop1") and row("drop1").data.drop==drop)
 sim.shift=true
 press(row("drop1").iconButton,"LeftButton",function() sim.G.changed(); sim.flush() end)
@@ -72,5 +78,9 @@ assert(sim.linked==drop.link and row("drop1"),"item icon lost its link action")
 sim.shift=false
 press(row("drop1").iconButton,"LeftButton")
 assert(row("drop0"),"item icon did not open roll details")
+SlashCmdList.NEEDFORGREED("lifetime")
+sim.wow.find(function(f) return f.text=="Edit favorites  ·  0/2" end):GetParent():Click()
+press(row(who),"LeftButton",function() sim.G.changed(); sim.flush() end)
+assert(NeedForGreedPrefs.favorites[1]==who,"lost favorite selection during refresh")
 frame.RegisterForClicks=register
 print("PASS physical journal clicks, timer and sharing refreshes, player badges and back")
