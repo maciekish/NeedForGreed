@@ -325,7 +325,7 @@ local function differentVariant(a,b)
     local name=a:match("|h%[(.-)%]|h")
     local other=b:match("|h%[(.-)%]|h")
     if not name or not other or name==other then return false end
-    local seen={}
+    local bonuses={{},{}}
     for i,link in ipairs({a,b}) do
         local fields={}
         for part in (link:match("item:([%d:%-]+)")..":"):gmatch("([^:]*):") do
@@ -334,11 +334,16 @@ local function differentVariant(a,b)
         local count=fields[13] or 0
         if count<1 or count>#fields-13 then return false end
         for j=14,13+count do
-            if fields[j]==0 or i==2 and seen[fields[j]] then return false end
-            if i==1 then seen[fields[j]]=true end
+            if fields[j]<=0 then return false end
+            bonuses[i][fields[j]]=true
         end
     end
-    return true
+    -- Each link must have a bonus the other lacks. The two variants
+    -- may still share unrelated bonuses, in any order.
+    for id in pairs(bonuses[1]) do
+        if bonuses[2][id] then bonuses[1][id],bonuses[2][id]=nil,nil end
+    end
+    return next(bonuses[1])~=nil and next(bonuses[2])~=nil
 end
 
 -- BiS may choose either ring or trinket. Verify which equipped score actually

@@ -48,13 +48,14 @@ compare(278272,"Marksmanship PvP")
 compare(18676,"Marksmanship PvP")
 
 -- A new random suffix can replace the same ID, unlike an identical copy.
-local function variant(id,bonus)
-    return ("|cnIQ2:|Hitem:%d::::::::37:1485::1:1:%d::::::|h[Variant %d]|h|r"):format(id,bonus,bonus)
+local function variant(id,bonus,shared)
+    local bonuses=shared and ("2:12345:"..bonus) or ("1:"..bonus)
+    return ("|cnIQ2:|Hitem:%d::::::::37:1485::1:%s::::::|h[Variant %d]|h|r"):format(id,bonuses,bonus)
 end
-for _,test in ipairs({{11972,12719,12718},{11972,12718,12719},{9461,13012,13013}}) do
-    local id,old,new=unpack(test)
-    ns,cache,nfg,api=fixture("HUNTER",{gear={[11]=id},links={[11]=variant(id,old)}})
-    local link=variant(id,new)
+for _,test in ipairs({{11972,12719,12718},{11972,12718,12719},{9461,13012,13013},{11972,12719,12718,true}}) do
+    local id,old,new,shared=unpack(test)
+    ns,cache,nfg,api=fixture("HUNTER",{gear={[11]=id},links={[11]=variant(id,old,shared)}})
+    local link=variant(id,new,shared)
     local tip=ns.Tooltip.Verdict(id,link,ns.GetPlayer(),true)
     local expected=100*tip.delta/tip.best.base
     for _,historical in ipairs({false,true}) do
