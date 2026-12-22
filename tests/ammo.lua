@@ -131,6 +131,23 @@ sim.clock=sim.clock+60
 inspect("M",gun)
 exempt(corrected)
 
+-- A Hunter missing from the original rollInfos can have a recent
+-- bow snapshot even if the next inspection shows a different gun.
+for _,after in ipairs({false,true}) do
+    inspect("M",after and gun or bow)
+    local d=win("item:4","Oak-Forever")
+    local index=#NeedForGreedDB
+    sim.clock=sim.clock+1
+    if after then inspect("M",bow) end
+    sim.drops[index].winner,sim.drops[index].rollInfos=winner,{winner}
+    sim.fire("LOOT_HISTORY_UPDATE_DROP",1,index)
+    sim.flush()
+    assert(d.winner==who)
+    sim.clock=sim.clock+60
+    inspect("M",gun)
+    exempt(d)
+end
+
 -- Ambiguous identical drops can temporarily lose the winner when a
 -- partial native snapshot supersedes a chat result.
 local partial=win("item:4")

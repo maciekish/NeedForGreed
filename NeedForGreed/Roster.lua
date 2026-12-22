@@ -238,6 +238,11 @@ local function ammoSwap(link,gear)
     return current and current~=wanted
 end
 
+local function recentSwap(d,class,c)
+    return type(c)=="table" and type(c.at)=="number" and c.at>=d.at-60 and c.at<=time()
+        and (class or c.class)=="HUNTER" and (not c.class or c.class=="HUNTER") and ammoSwap(d.link,c.gear)
+end
+
 local function record(d,name,m)
     local ok,c=pcall(scan.get,m.guid)
     if not ok then G.inspectFailed=true; trace(m,nil,"inspect API error"); return end
@@ -262,8 +267,7 @@ local function record(d,name,m)
         m.seen,m.gain=c.at,nil
         -- Remember a recent roll-time swap even if the Hunter changes
         -- weapons before the winner check. Never save an equipment link.
-        if d.autoEligible and (p.class or c.class)=="HUNTER" and c.at>=d.at-60 and c.at<=time()
-            and ammoSwap(d.link,c.gear) then
+        if d.autoEligible and recentSwap(d,p.class,c) then
             m.ammoSwap=m.guid
         end
         if G.estimate then
@@ -382,10 +386,14 @@ local function monitor(d,group)
     if not p or p.choice~="Need" or p.restricted or d.equipped or d.checkEnded or finished(d) then stop(d); return end
     if p.ammoSwap and p.ammoSwap==p.guid then stop(d); return end
     if not d.check then
-        local m=match(d,d.winner,group)
+        local m=match(d,d.winner,group or members())
         if not m or not d.closedAt or not G.possibleSlots(d.link) then return end
         -- A corrected winner may arrive after the roster was frozen.
         p.guid,p.class=m.guid,p.class or m.class
+        if not group and (not p.class or p.class=="HUNTER") then
+            local ok,c=pcall(scan.get,m.guid)
+            if ok and recentSwap(d,p.class,c) then p.ammoSwap=m.guid; return end
+        end
         d.checkWinner=d.winner
         d.check={guid=m.guid,due=d.closedAt+45}
     end
@@ -469,7 +477,7 @@ local function watch(d)
         -- A later native snapshot may supply (or correct) the winning
         -- choice. Reuse the original deadline without re-scoring the drop.
         if scan and (group or d.checkWinner or d.frozen and d.closedAt and time()-d.closedAt<240) then
-            monitor(d,group or members())
+            monitor(d,group)
         end
     end
 end
