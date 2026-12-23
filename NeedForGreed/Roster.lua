@@ -264,16 +264,16 @@ local function record(d,name,m)
     p.spec=c.spec
     p.specVerified=c.spec and c.at>=d.at-60 and c.at<=time() or nil
     if m.seen~=c.at then
-        m.seen,m.gain=c.at,nil
+        m.seen,m.gain,m.twoHandEstimate=c.at,nil,nil
         -- Remember a recent roll-time swap even if the Hunter changes
         -- weapons before the winner check. Never save an equipment link.
         if d.autoEligible and recentSwap(d,p.class,c) then
             m.ammoSwap=m.guid
         end
         if G.estimate then
-            local ok,n,loading,reason=pcall(G.estimate,d.link,c,m.guid==owner)
+            local ok,n,loading,reason,approx=pcall(G.estimate,d.link,c,m.guid==owner)
             if ok and validGain(n) then
-                m.gain=n
+                m.gain,m.twoHandEstimate=n,approx
             elseif ok and loading and (m.attempt or 0)<3 then
                 m.attempt=(m.attempt or 0)+1
                 C_Timer.After(m.attempt,function()
@@ -285,13 +285,14 @@ local function record(d,name,m)
                 end)
             end
             if G.cannotEquip(d.link,p) then
-                m.gain=nil
+                m.gain,m.twoHandEstimate=nil,nil
                 reason=reason and "cannot equip: "..reason or "cannot equip"
             end
             trace(m,c,not ok and "estimate error" or reason or loading and "item data pending")
         end
     end
     p.gain,p.rebuilt,p.ammoSwap=m.gain,nil,m.ammoSwap
+    p.twoHandEstimate=m.twoHandEstimate
 end
 
 local function refresh(d,group)
@@ -499,9 +500,9 @@ local function recover(d,name,p)
     local ok,c=pcall(scan.get,guid)
     if not ok or type(c)~="table" or type(c.at)~="number" or (p.class and p.class~=c.class)
         or (p.spec and c.spec~=p.spec) then return end
-    local n,loading=G.estimate(d.link,c,guid==owner,true)
+    local n,loading,_,approx=G.estimate(d.link,c,guid==owner,true)
     if validGain(n) then
-        p.gain,p.rebuilt=n,true
+        p.gain,p.rebuilt,p.twoHandEstimate=n,true,approx
         return true
     end
     return false,loading

@@ -35,7 +35,10 @@ custom profile that matches your main spec and setup. Teammates use their
 largest talent tree, public weights and observed gear, never your custom
 profile. For rings and trinkets, the percentage is relative to the item
 that would be replaced. Weapon comparisons account for both hands, including the shield
-or held item displaced by a two-hander.
+or held item displaced by a two-hander. For Protection Paladins and Warriors,
+**~** also marks a two-handed estimate against their weapon and shield.
+It uses Protection weights for both sides, not a recommendation to drop
+the shield. On-hit bonuses from other builds are not included.
 
 A red **🚫** in place of a percentage means a confirmed class, race or
 specialization restriction, not a warning about a roll. Missing inspections,
@@ -61,6 +64,8 @@ The first check is requested 45 seconds after the win.
 Range, combat, manual inspection and the shared one-minute limit may delay
 it. Incomplete gear reads do not create warnings. Rechecks stop on equip,
 departure or detected completion. Trade materials are not flagged.
+Hunters do not get an unequipped warning when switching between guns
+and bows or crossbows would require a different type of ammunition.
 
 SwicUI starts looking for nearby group members as soon as you join,
 even outside a dungeon. New rolls prioritize missing or stale snapshots.

@@ -44,6 +44,7 @@ G.translations.ptBR = {
     ["Shift-click to link item"] = "Shift+clique para vincular o item",
     ["Click for all rolls  ·  Shift-click to link"] = "Clique para ver todas as rolagens  ·  Shift+clique para vincular",
     ["No rolls reported yet."] = "Nenhuma rolagem registrada ainda.",
+    ["~ Protection estimate: two-hander vs. weapon and shield."] = "~ Estimativa para Proteção: arma de duas mãos contra arma e escudo.",
     ["~ Recalculated with cached gear, not necessarily gear worn at the time."] = "~ Recálculo com equipamento salvo, que pode ser diferente do usado na época.",
     ["Click for player history."] = "Clique para ver o histórico do jogador.",
     ["Combined"] = "Combinado",

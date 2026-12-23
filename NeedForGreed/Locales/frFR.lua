@@ -44,6 +44,7 @@ G.translations.frFR = {
     ["Shift-click to link item"] = "Maj-clic pour lier l’objet",
     ["Click for all rolls  ·  Shift-click to link"] = "Clic pour tous les jets  ·  Maj-clic pour lier l’objet",
     ["No rolls reported yet."] = "Aucun jet signalé pour le moment.",
+    ["~ Protection estimate: two-hander vs. weapon and shield."] = "~ Estimation en Protection : arme à deux mains contre arme et bouclier.",
     ["~ Recalculated with cached gear, not necessarily gear worn at the time."] = "~ Nouveau calcul avec l’équipement en cache, qui peut différer de celui porté à l’époque.",
     ["Click for player history."] = "Cliquez pour l’historique du joueur.",
     ["Combined"] = "Total",

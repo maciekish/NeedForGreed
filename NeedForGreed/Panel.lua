@@ -362,7 +362,7 @@ local function rollTooltip(row)
     if d.allPassed then GameTooltip:AddLine(L("All passed"),1,.82,0)
     elseif #names==0 then GameTooltip:AddLine(L("No rolls reported yet."),.75,.75,.75) end
     local columns=#names>20 and {}
-    local frequent,restricted,unequipped,rebuilt
+    local frequent,restricted,unequipped,rebuilt,twoHandEstimate
     local comparable=ForeverLevelingBiS_API and G.possibleSlots(d.link)
     for i,name in ipairs(names) do
         local p=roster.players[name]
@@ -371,7 +371,10 @@ local function rollTooltip(row)
         local mark,stats,streak=indicator(d,name)
         local blocked=G.cannotEquip(d.link,p)
         local who=roller(name,p,won,mark,blocked,comparable)
-        if not blocked and p.rebuilt and p.gain and not p.restricted then rebuilt=true end
+        if not blocked and p.gain and not p.restricted then
+            rebuilt=rebuilt or p.rebuilt
+            twoHandEstimate=twoHandEstimate or p.twoHandEstimate
+        end
         if mark==warningIcon then
             if p.restricted then restricted=true
             elseif won and d.unequipped then unequipped=true end
@@ -398,6 +401,7 @@ local function rollTooltip(row)
     end
     GameTooltip:AddLine(" ")
     if restricted then GameTooltip:AddLine(warningTag(warningIcon)..L("Class cannot equip this item."),1,.36,.3) end
+    if twoHandEstimate then GameTooltip:AddLine(L("~ Protection estimate: two-hander vs. weapon and shield."),.72,.76,.82,true) end
     if rebuilt then GameTooltip:AddLine(L("~ Recalculated with cached gear, not necessarily gear worn at the time."),.72,.76,.82,true) end
     if unequipped then
         GameTooltip:AddLine(warningTag(warningIcon)..L("Not equipped at %s.",date("%H:%M:%S",d.unequipped)),1,.36,.3)

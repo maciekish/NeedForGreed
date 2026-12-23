@@ -68,3 +68,24 @@ for _,test in ipairs({{11972,12719,12718},{11972,12718,12719},{9461,13012,13013}
     end
     print(("PASS BiS %d: %d to %d, %.2f%%"):format(id,old,new,expected))
 end
+
+-- No two-handed Protection verdict exists, but individual BiS item
+-- scores still provide an independent reference under shield weights.
+for _,class in ipairs({"PALADIN","WARRIOR"}) do
+    ns,cache,nfg,api=fixture(class,{level=42,tree=class=="PALADIN" and 2 or 3,
+        spec="protection",setup="shield",gear={[16]=7721,[17]=7726}})
+    local sword=ns.ItemLink(287005)
+    assert(not api.GetGain(sword))
+    local base=api.ScoreItem(cache.gear[16])+api.ScoreItem(cache.gear[17],true)
+    local expected=100*(api.ScoreItem(sword)/base-1)
+    for _,owner in ipairs({false,true}) do
+        for _,saved in ipairs({false,true}) do
+            local gain,pending,why,approx=nfg.estimate(sword,cache,owner,saved)
+            assert(gain and approx and not pending and math.abs(gain-expected)<.0001,
+                class..": expected "..expected..", got "..tostring(gain or why))
+        end
+    end
+    print(("PASS %s Protection: %.2f%% from three independent BiS scores"):format(class,expected))
+    cache.level=36
+    assert(not nfg.estimate(sword,cache,false),"under-level Protection estimate")
+end

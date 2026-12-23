@@ -1,7 +1,7 @@
 local sim=dofile("tests/client.lua")
 local me,friend="Iris-Forever","Pip-Forever"
 local d={at=sim.clock,owner="Player-01",link="|Hitem:980|h[Blue Cap]|h",place=sim.zone,
-    players={[me]={choice="Need",gain=7.6,class="HUNTER"},[friend]={choice="Pass",gain=-3.2,class="WARRIOR"},
+    players={[me]={choice="Need",gain=7.6,class="HUNTER"},[friend]={choice="Pass",gain=-3.2,class="WARRIOR",twoHandEstimate=true},
         ["Fenn-Other"]={choice="Need",restricted=true},["Dusk-Forever"]={gain=0}}}
 local guid,raid="X",false
 function GetNumGroupMembers() return guid and 2 or 0 end
@@ -36,7 +36,7 @@ drawer.iconButton:Click()
 assert(sim.linked==d.link and not preview)
 sim.linked=nil
 drawer:Click()
-assert(preview and preview:find("Blue Cap") and preview:find("+8%",1,true) and preview:find("-3%",1,true))
+assert(preview and preview:find("Blue Cap") and preview:find("+8%",1,true) and preview:find("~-3%",1,true))
 assert(not preview:find("Warning") and not preview:find("ninja") and not preview:find("You"))
 assert(not sim.linked and #sent==0,"sent without confirmation")
 guid="Y"

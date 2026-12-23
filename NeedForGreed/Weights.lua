@@ -171,13 +171,19 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
     local weapon=classID==2
     local id=tonumber(link:match("item:(%d+)") or "")
     local effect=effects[id] and effects[id][class..":"..spec]
+    -- Protection has no two-handed proc weights. Count the weapon's
+    -- stats, not an on-hit bonus from a damage or healing build.
+    local tankWeapon=spec=="protection" and loc=="INVTYPE_2HWEAPON" and hand==16
+    local unknownSpell
     if id==867 and not effect then return nil,false,"unsupported effect" end
     -- Some on-use items expose their spell before the tooltip is complete.
     if weapon or loc=="INVTYPE_TRINKET" then
         local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
         if type(getSpell)=="function" then
             local spell=getSpell(link)
-            if not known(spell) or spell~=nil and not effect then return nil,false,"unsupported equipment effect" end
+            if not known(spell) then return nil,false,"unsupported equipment effect" end
+            unknownSpell=spell~=nil and not effect
+            if unknownSpell and not tankWeapon then return nil,false,"unsupported equipment effect" end
         elseif weapon then return nil end
     end
     if weapon then
@@ -247,7 +253,9 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
         local left,right=line.leftText,line.rightText
         if left then
             local use,equip,proc=ITEM_SPELL_TRIGGER_ONUSE,ITEM_SPELL_TRIGGER_ONEQUIP,ITEM_SPELL_TRIGGER_ONPROC
-            if use and left:find(use,1,true) or proc and left:find(proc,1,true) and not effect
+            local onHit=proc and left:find(proc,1,true)
+            if tankWeapon and onHit then unknownSpell=false end
+            if use and left:find(use,1,true) or onHit and not effect and not tankWeapon
                 or equip and left:find(equip,1,true) and not effect and not passiveStat(left,raw,damage) then
                 return nil,false,"unsupported equipment effect"
             end
@@ -262,6 +270,7 @@ local function item(link, class, level, weights, info, hand, spec, distinct)
             end
         end
     end
+    if unknownSpell then return nil,true,"weapon effect pending" end
     if weapon then
         local dps=raw.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
         if not number(dps) or dps<=0 then return nil end
@@ -392,7 +401,7 @@ local function compareHands(link,cache,spec,setup,loc,subclass,weights,info,main
     if offOnly and (spec=="arms" or spec=="retribution" or spec=="fury" and loc~="INVTYPE_WEAPONOFFHAND") then
         return nil,false,"not a comparable off hand"
     end
-    if two and spec=="protection" or loc=="INVTYPE_HOLDABLE" and
+    if loc=="INVTYPE_HOLDABLE" and
         (class=="HUNTER" or class=="WARRIOR" or class=="ROGUE" or spec=="protection") then
         return nil,false,"not a comparable weapon setup"
     end
@@ -402,7 +411,9 @@ local function compareHands(link,cache,spec,setup,loc,subclass,weights,info,main
         and (allowed==false or not allowed and oldSub~=subclass) then
         return nil,false,"weapon proficiency"
     end
-    if two~=oldTwo then
+    -- Protection only has shield weights. Keep those weights for all
+    -- three items instead of switching to an unrelated damage build.
+    if two~=oldTwo and not (two and spec=="protection") then
         -- Use the candidate setup for BOTH weapons, never a mix of
         -- shield and two-hand weights. Do not invent a companion item.
         local target="twohand"
@@ -475,10 +486,11 @@ local function estimate(link, cache, isSelf, historical)
     if not instant then return nil end
     local live=isSelf and not historical
     local off=equipped(cache,live,17)
-    local setup="twohand"
+    local setup,shield="twohand",false
     if clean(off,"string") then
         local _,_,_,offLoc,_,offClass=instant(off)
         if not clean(offLoc,"string") then return nil,true end
+        shield=offLoc=="INVTYPE_SHIELD"
         if offLoc=="INVTYPE_WEAPON" or offLoc=="INVTYPE_WEAPONOFFHAND" then
             if not number(offClass) or offClass~=2 then return nil,true end
             setup="dualwield"
@@ -549,6 +561,14 @@ local function estimate(link, cache, isSelf, historical)
     local worn=line and line.spec==selected and
         (not info.profile or clean(info.source,"string") and line.weights==info.source)
     if info.profile and not worn then return nil,false,"no matching personal profile" end
+    if spec=="protection" and loc=="INVTYPE_2HWEAPON" then
+        if not shield or classID~=2 or not G.weaponAllowed(cache.class,subclass) then
+            return nil,false,"no comparable shield setup"
+        end
+        local main=equipped(cache,live,16)
+        local gain,pending,why=compareHands(link,cache,spec,setup,loc,subclass,weights,info,main,off)
+        return gain,pending,why,gain and true
+    end
     local distinct
     if loc=="INVTYPE_FINGER" or loc=="INVTYPE_TRINKET" then
         local a,b=equipped(cache,live,group[1]),equipped(cache,live,group[2])
@@ -638,8 +658,8 @@ end
 
 -- Protected values and partially loaded client data must never break tooltips.
 function G.estimate(link, cache, isSelf, historical)
-    local ok,value,loading,reason=pcall(estimate,link,cache,isSelf,historical)
-    if ok then return value,loading,reason end
+    local ok,value,loading,reason,approx=pcall(estimate,link,cache,isSelf,historical)
+    if ok then return value,loading,reason,approx end
     G.weightsFailed=true
     return nil,false,"BiS or item API error"
 end

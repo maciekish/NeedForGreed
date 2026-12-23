@@ -33,7 +33,7 @@ function G.percent(p)
     if type(p.gain)~="number" or p.restricted then return end
     local n=math.floor(math.abs(p.gain)+.5)
     local sign=n==0 and "" or p.gain>0 and "+" or "-"
-    return (p.rebuilt and "~" or "")..sign..n.."%"
+    return ((p.rebuilt or p.twoHandEstimate) and "~" or "")..sign..n.."%"
 end
 
 function G.report(d)

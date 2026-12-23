@@ -61,11 +61,11 @@ sim.fire("START_LOOT_ROLL",1)
 sim.flush()
 local drop=NeedForGreedDB[1]
 local lines={}
-local function hover()
+local function hover(index)
     lines={}
     function GameTooltip:AddDoubleLine(left,right) lines[#lines+1]=left.."   "..right end
     NeedForGreedPanel:Fire("OnUpdate",1)
-    local row=sim.wow.find(function(r) return r.data and r.data.key=="drop1" and r:GetParent()==NeedForGreedPanel.viewport:GetScrollChild() end)
+    local row=sim.wow.find(function(r) return r.data and r.data.drop==NeedForGreedDB[index or 1] and r:GetParent()==NeedForGreedPanel.viewport:GetScrollChild() end)
     row:Fire("OnEnter")
     return table.concat(lines,"\n")
 end
@@ -115,3 +115,51 @@ ForeverLevelingBiS_API.GetWeights=function() return weights.SHAMAN,{profile=true
 assert(not G.estimate(link,shaman,false),"private weights applied to peer")
 ForeverLevelingBiS_API.GetWeights=orig
 print("PASS Giant Club: three native comparisons and two eligibility icons live and on reload")
+
+-- Protection has no native two-hand recommendation. Score the sword
+-- against both hands under one set of tank weights, even before a vote.
+local sword="|cnIQ3:|Hitem:287005::::::::38:1485:::::::::|h[Sword of Dismemberment]|h|r"
+items[287005]={"2HWEAPON",8,37.3,3.70,{},"Chance on hit: Special effect."}
+paladin.level=42
+-- An effect can load before its tooltip identifies an on-hit proc.
+function C_Item.GetItemSpell(l) if l==sword then return "Weapon effect" end end
+local proc=items[287005][6]
+items[287005][6]=nil
+local unknown,pending=G.estimate(sword,paladin,false)
+assert(not unknown and pending,"retry an unidentified two-hand spell")
+ITEM_SPELL_TRIGGER_ONUSE="Use:"
+items[287005][6]="Use: An unknown ability."
+assert(not G.estimate(sword,paladin,false),"unknown use effect")
+items[287005][6]=proc
+sim.links[2]=sword
+sim.fire("START_LOOT_ROLL",2)
+sim.flush()
+local roll=assert(NeedForGreedDB[2])
+local function checkSword()
+    local tip=hover(2)
+    local tank=sim.G.tooltipRoster(roll).players[p]
+    assert(tank and sim.G.percent(tank)=="~-71%" and tip:find("~-71%",1,true),tip)
+    assert(not tank.restricted and not roll.restricted)
+    assert(not sim.G.tooltipRoster(roll).players[m].gain)
+end
+checkSword()
+assert(not sim.G.tooltipRoster(roll).players[p].choice)
+sim.fire("CHAT_MSG_LOOT","Fenn has selected Greed for: "..sword)
+sim.fire("CHAT_MSG_LOOT","Ash has selected Greed for: "..sword)
+sim.fire("CHAT_MSG_LOOT","Ash won: "..sword)
+sim.flush()
+checkSword()
+assert(roll.players[p].gain and not roll.players[p].rebuilt)
+roll.players[p].gain,roll.players[p].twoHandEstimate=nil,nil
+sim.load()
+sim.flush()
+SlashCmdList.NEEDFORGREED()
+checkSword()
+assert(roll.players[p].rebuilt)
+paladin.gear[17]=nil
+assert(not sim.G.estimate(sword,paladin,false),"missing shield was priced as zero")
+paladin.gear[17]="item:7726"
+items[287005][2]=10
+assert(not sim.G.estimate(sword,paladin,false),"Paladins cannot use staves")
+items[287005][2]=8
+print("PASS Protection sword estimate: undecided, final, after reload, missing shield and proficiency")

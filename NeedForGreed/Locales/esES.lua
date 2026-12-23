@@ -44,6 +44,7 @@ G.translations.esES = {
     ["Shift-click to link item"] = "Mayús-clic para enlazar el objeto",
     ["Click for all rolls  ·  Shift-click to link"] = "Clic para ver todas las tiradas  ·  Mayús-clic para enlazar",
     ["No rolls reported yet."] = "Aún no hay tiradas registradas.",
+    ["~ Protection estimate: two-hander vs. weapon and shield."] = "~ Estimación para Protección: arma de dos manos frente a arma y escudo.",
     ["~ Recalculated with cached gear, not necessarily gear worn at the time."] = "~ Cálculo con equipo guardado, que puede ser distinto del que se llevaba entonces.",
     ["Click for player history."] = "Clic para ver el historial del jugador.",
     ["Combined"] = "Combinado",

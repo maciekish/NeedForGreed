@@ -60,7 +60,7 @@ local function sample(class,trinkets)
         -- Off-hand replacement, moving the current sword, bow and gun vs crossbow.
         cases[3850],cases[7714],cases[3037],cases[3041]=true,true,true,true
     end
-    if not trinkets and class=="PALADIN" then cases[867]=true end
+    if not trinkets and class=="PALADIN" then cases[867],cases[287005]=true,true end
     for _,id in ipairs(ids) do
         total=total+1
         local link=id==15226 and club or ns.ItemLink(id)
@@ -71,15 +71,26 @@ local function sample(class,trinkets)
         local item=ns.Items[id]
         local label=class.." L"..cache.level.." #"..id.." "..item.name
         if item.reqSkill then label=label.." (requires skill "..item.reqSkill..")" end
+        -- This fixture's Paladin is Protection. BiS rates the items,
+        -- but not the swap. Compute an independent three-score oracle.
+        local estimate=class=="PALADIN" and item.slot==17 and item.class==2 and
+            ({[1]=true,[5]=true,[6]=true,[8]=true})[item.subclass] and not item.reqSkill
+            and item.reqLevel<=cache.level and not want
+        if estimate then
+            local pair=api.ScoreItem(cache.gear[16])+api.ScoreItem(cache.gear[17],true)
+            want=100*(api.ScoreItem(link)/pair-1)
+        end
         local required=cases[id]~=nil
         if required then
             -- A missing native comparison on a known eligible item isn't a successful test.
             assert((want~=nil)==cases[id],label..": unexpected BiS eligibility")
             cases[id]=nil
         end
-        local own,_,why=nfg.estimate(link,cache,true)
+        local own,_,why,marked=nfg.estimate(link,cache,true)
+        if own then assert(not not marked==not not estimate,label..": wrong personal estimate marker") end
         compare("self",label,want,own,why,required)
-        local other,_,reason=nfg.estimate(link,cache,false)
+        local other,_,reason,peerMark=nfg.estimate(link,cache,false)
+        if other then assert(not not peerMark==not not estimate,label..": wrong peer estimate marker") end
         if compare("peer",label,want,other,reason,required) then covered[item.slot]=true end
     end
     assert(not next(cases),class..": missing required test item")
